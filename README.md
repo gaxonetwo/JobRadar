@@ -177,6 +177,16 @@ matching:
 
 Changing `weights` re-ranks your jobs from stored answers at the next start, with no new model calls. Editing `profile.yaml` or `filters` matches open jobs again. `jobradar boards add <link>` adds a company board after checking it exists. [config.example.yaml](config.example.yaml) lists every setting.
 
+For a China-based product internship search, set `sources.boards.filter_mode: cn_product_intern` and add company boards you have verified. If you enable freehire, also set `sources.freehire.filter_mode: cn_product_intern` and `countries: [CN]`. This mode passes product internship titles in Chinese or English through the existing extraction and matching pipeline. Configure your own profile and location preferences separately; this first-stage filter does not guarantee a good match or prove that any source covers your target companies. The default `india_tech` mode keeps the existing behavior.
+
+The dashboard's **岗位订阅** page also saves keyword and city searches, such as `AI 产品` and `AI 销售` in `北京`. These use freehire's public keyword and city search independently of the board filter. The first check imports matching jobs quietly; later new jobs go through the normal matching and notification pipeline. Keep the search profile aligned with your actual roles and Beijing location. Source coverage and email delivery must be checked in your own run; saving a subscription alone does not prove either.
+
+The local **Subscriptions** page accepts a public Greenhouse, Lever, Ashby, SmartRecruiters, Workday, or Oracle hiring board URL. Added boards are stored in SQLite, survive restart, and are picked up by `jobradar run` on the next board tick (within a minute). Pausing or deleting a board stops future reads, including a check that was already queued. Boards listed in `config.yaml` remain managed there.
+
+The **Radar** page shows the last 14 days of discoveries, high-match sources, the application funnel, queue counts, and the latest health of each watched company board. It uses local database records, including useful empty states before a first read. On a phone, open it from Today; the six primary bottom tabs stay unchanged.
+
+The local dashboard interface is in Simplified Chinese. Job titles, company names, source posts, and your own profile text retain their original language.
+
 ### `profile.yaml`: the only source of resume facts
 
 Your education, skills, experience, projects (each bullet with an `id` and tags) and reusable form answers such as notice period and expected CTC. The resume builder can choose, order and rephrase your bullets to match a job's wording, but it can't add skills, tools, numbers or claims that aren't in this file.

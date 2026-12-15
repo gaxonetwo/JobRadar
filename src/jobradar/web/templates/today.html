@@ -1,86 +1,87 @@
 {% extends "base.html" %}
 {% from "_macros.html" import row, bar with context %}
-{% block title %}Today · JobRadar{% endblock %}
+{% block title %}今日 · JobRadar{% endblock %}
 {% block main %}
 <section class="hello">
-  <button class="hello-blip blip-btn" type="button" aria-label="Poke Blip">
+  <button class="hello-blip blip-btn" type="button" aria-label="与 Blip 互动">
     <svg class="blip{{ ' happy' if cards else '' }}{{ '' if ov.awake else ' sleep' }}" viewBox="0 0 200 230"><use href="#blip"/></svg>
   </button>
   <div class="bubble" role="status">
-    <p class="bubble-hi">{{ greeting }}</p>
-    <p class="bubble-say" data-say>{{ says }}</p>
+    <p class="bubble-hi">{{ greeting|zh }}</p>
+    <p class="bubble-say" data-say>{{ says|zh }}</p>
   </div>
 </section>
 
-<section class="stats" aria-label="Your numbers">
-  <div class="stat"><b>{{ ov.today }}</b><span>good matches, last {{ days }} days</span></div>
-  <div class="stat"><b>{{ ov.applied }}</b><span>applied</span></div>
-  <div class="stat"><b>{{ ov.interviews }}</b><span>interviews</span></div>
-  <div class="stat {{ 'warn' if ov.closing else '' }}"><b>{{ ov.closing }}</b><span>closing in 48 h</span></div>
+<section class="stats" aria-label="求职数据">
+  <div class="stat"><b>{{ ov.today }}</b><span>近 {{ days }} 天高匹配岗位</span></div>
+  <div class="stat"><b>{{ ov.applied }}</b><span>已投递</span></div>
+  <div class="stat"><b>{{ ov.interviews }}</b><span>进入面试</span></div>
+  <div class="stat {{ 'warn' if ov.closing else '' }}"><b>{{ ov.closing }}</b><span>48 小时内截止</span></div>
 </section>
+<p class="radar-link"><a href="/radar">查看搜索趋势与招聘板状态</a></p>
 
-<section class="insights" aria-label="The last two weeks">
+<section class="insights" aria-label="近两周趋势">
   <div class="panel pulse">
     <div class="panel-head">
-      <h2>Last 14 days</h2>
-      <p class="legend"><span class="key found"></span>found {{ pulse.found }}<span class="key good"></span>scored {{ good }}+ {{ pulse.good }}</p>
+      <h2>近 14 天</h2>
+      <p class="legend"><span class="key found"></span>发现 {{ pulse.found }}<span class="key good"></span>匹配分数 ≥{{ good }}：{{ pulse.good }}</p>
     </div>
-    <svg class="chart" viewBox="0 0 420 132" role="img" aria-label="{{ pulse.found }} jobs found and {{ pulse.good }} good matches in the last 14 days, by day">
+    <svg class="chart" viewBox="0 0 420 132" role="img" aria-label="近 14 天发现 {{ pulse.found }} 个岗位，其中 {{ pulse.good }} 个高匹配岗位">
       <line class="axis" x1="0" y1="100.5" x2="420" y2="100.5"/>
       {% for d in pulse.days %}
       {%- set hf = (d.found / pulse.peak * 88)|round(1) -%}
       {%- set hg = (d.good / pulse.peak * 88)|round(1) -%}
       <g class="day{{ ' is-today' if d.today else '' }}">
-        <title>{{ d.weekday }} {{ d.day }}: {{ d.found }} found, {{ d.good }} scored {{ good }}+</title>
+        <title>{{ d.day }} 日：发现 {{ d.found }} 个，匹配分数 ≥{{ good }} 的有 {{ d.good }} 个</title>
         <rect class="hit" x="{{ loop.index0 * 30 }}" y="0" width="30" height="132"/>
         <rect class="found" x="{{ loop.index0 * 30 + 6 }}" y="{{ 100 - hf }}" width="18" height="{{ hf }}" rx="3"/>
         <rect class="good" x="{{ loop.index0 * 30 + 6 }}" y="{{ 100 - hg }}" width="18" height="{{ hg }}" rx="3"/>
         {% if d.found %}<text class="num" x="{{ loop.index0 * 30 + 15 }}" y="{{ 100 - hf - 4 }}" text-anchor="middle">{{ d.found }}</text>{% endif %}
-        <text class="lbl" x="{{ loop.index0 * 30 + 15 }}" y="114" text-anchor="middle">{{ d.weekday[0] }}</text>
+        <text class="lbl" x="{{ loop.index0 * 30 + 15 }}" y="114" text-anchor="middle">{{ {'Mon':'一','Tue':'二','Wed':'三','Thu':'四','Fri':'五','Sat':'六','Sun':'日'}[d.weekday] }}</text>
         <text class="lbl" x="{{ loop.index0 * 30 + 15 }}" y="127" text-anchor="middle">{{ d.day }}</text>
       </g>
       {% endfor %}
     </svg>
   </div>
   <div class="panel">
-    <div class="panel-head"><h2>Where good matches came from</h2></div>
+    <div class="panel-head"><h2>高匹配岗位来源</h2></div>
     {% if sources %}
     <ul class="sources">
-      {% for src in sources %}<li><span class="src-name">{{ src.name }}</span><span class="src-n">{{ src.jobs }}</span>{{ bar(src.share) }}</li>{% endfor %}
+      {% for src in sources %}<li><span class="src-name">{{ src.name|zh }}</span><span class="src-n">{{ src.jobs }}</span>{{ bar(src.share) }}</li>{% endfor %}
     </ul>
-    {% else %}<p class="faint">No good matches in the last 14 days yet.</p>{% endif %}
+    {% else %}<p class="faint">近 14 天暂无高匹配岗位。</p>{% endif %}
   </div>
 </section>
 
 <div class="head">
-  <h1>Today</h1>
-  <p class="lede">Good matches (score {{ good }}+) from the last {{ days }} days you haven't acted on yet. Best first.</p>
+  <h1>今日</h1>
+  <p class="lede">近 {{ days }} 天尚未处理、匹配分数 ≥{{ good }} 的岗位，按匹配度排序。</p>
 </div>
 {% if cards %}
 <div class="toolbar" data-toolbar>
-  <div class="seg" role="group" aria-label="Show">
+  <div class="seg" role="group" aria-label="筛选岗位">
     {% for key, text in filters %}
     <button type="button" class="pill" data-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">
       <svg class="i xs"><use href="#{{ {'all': 'i-grid', 'eligible': 'i-check', 'remote': 'i-wifi', 'internship': 'i-cap', 'closing': 'i-clock'}[key] }}"/></svg>
-      <span>{{ text }}</span><b class="pill-n" data-n>{{ cards|length if key == 'all' else '' }}</b>
+      <span>{{ text|zh }}</span><b class="pill-n" data-n>{{ cards|length if key == 'all' else '' }}</b>
     </button>
     {% endfor %}
   </div>
   <div class="tools">
-    <p class="showing" data-count aria-live="polite">Showing all {{ cards|length }}</p>
+    <p class="showing" data-count aria-live="polite">显示全部 {{ cards|length }} 个岗位</p>
     <div class="find">
       <svg class="i xs"><use href="#i-search"/></svg>
-      <label class="sr" for="find">Filter these jobs</label>
-      <input id="find" type="search" placeholder="Filter these jobs…" autocomplete="off" data-find>
+      <label class="sr" for="find">筛选当前岗位</label>
+      <input id="find" type="search" placeholder="筛选当前岗位…" autocomplete="off" data-find>
     </div>
     <div class="sort">
       <svg class="i xs"><use href="#i-sort"/></svg>
-      <label class="sr" for="sort">Sort</label>
+      <label class="sr" for="sort">排序</label>
       <select id="sort" data-sort>
-        <option value="score">Best match</option>
-        <option value="new">Newest first</option>
-        <option value="old">Oldest first</option>
-        <option value="closes">Closing soonest</option>
+        <option value="score">匹配度优先</option>
+        <option value="new">最新优先</option>
+        <option value="old">最早优先</option>
+        <option value="closes">最早截止优先</option>
       </select>
     </div>
   </div>
@@ -88,8 +89,8 @@
 <ul class="rows" data-list>
 {% for c in cards %}{{ row(c) }}{% endfor %}
 </ul>
-<div class="empty" data-none hidden><svg class="blip empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg><p><b>Nothing here with this filter.</b> <span data-none-why></span> <button type="button" class="linkish" data-reset>Show all {{ cards|length }}</button></p></div>
+<div class="empty" data-none hidden><svg class="blip empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg><p><b>该筛选条件下没有岗位。</b> <span data-none-why></span> <button type="button" class="linkish" data-reset>显示全部 {{ cards|length }} 个</button></p></div>
 {% else %}
-<div class="empty"><svg class="blip sleep empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg><p>Nothing new scored {{ good }} or more in the last {{ days }} days. <a href="/jobs">See all jobs</a>.</p></div>
+<div class="empty"><svg class="blip sleep empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg><p>近 {{ days }} 天暂无匹配分数 ≥{{ good }} 的新岗位。<a href="/jobs">查看全部岗位</a>。</p></div>
 {% endif %}
 {% endblock %}

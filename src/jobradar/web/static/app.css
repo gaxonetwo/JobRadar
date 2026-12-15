@@ -404,6 +404,27 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: v
 
 /* ---- panels and charts ---- */
 .panel { padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); min-width: 0; }
+.subscription-page { max-width: 960px; }
+.subscription-page .page-head { margin-bottom: 18px; }
+.subscription-page .page-head p:last-child { margin: 6px 0 0; }
+.subscription-page .panel + .panel { margin-top: 14px; }
+.subscription-page .panel > .faint { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+.subscription-page .fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr) auto; align-items: end; gap: 12px; }
+.subscription-page .field { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 650; }
+.subscription-page .field input { width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--ink); font: inherit; font-weight: 400; }
+.subscription-page .field input::placeholder { color: var(--muted); }
+.subscription-page button { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.subscription-page button:hover { border-color: var(--accent); }
+.subscription-page button.subscription-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
+.subscription-list { list-style: none; margin: 0; padding: 0; }
+.subscription-item { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 12px 0; border-top: 1px solid var(--line); }
+.subscription-item:first-child { border-top: 0; padding-top: 2px; }
+.subscription-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; min-width: 0; }
+.subscription-info strong { overflow-wrap: anywhere; }
+.subscription-info small { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.subscription-state { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 750; white-space: nowrap; }
+.subscription-actions { display: flex; gap: 7px; }
+@media (max-width: 680px) { .subscription-page .fields { grid-template-columns: minmax(0, 1fr); } .subscription-page .subscription-primary { justify-self: start; } }
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 10px; }
 .panel-head h2 { margin: 0; }
 .panel-head p { margin: 0; font-size: 12.5px; }
@@ -430,6 +451,35 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: v
 .sources .bar { grid-column: 1 / -1; }
 .src-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .src-n { font: 700 13px var(--mono); color: var(--muted); }
+
+/* ---- search activity and source health ---- */
+.radar-link { margin: -14px 0 24px; font-size: 13px; }
+.radar-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.radar-head h1 { margin: 0; }
+.radar-head .faint { margin: 5px 0 0; }
+.radar-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+.radar-funnel { margin-bottom: 14px; }
+.radar-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.radar-steps li { min-width: 0; }
+.radar-steps li > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-size: 13px; }
+.radar-steps li b { font: 800 18px var(--body); font-variant-numeric: tabular-nums; }
+.radar-steps small { font-size: 11px; }
+.radar-boards { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.radar-boards li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.radar-boards li:first-child { border-top: 0; padding-top: 0; }
+.radar-board-name { display: grid; min-width: 0; }
+.radar-board-name b, .radar-board-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radar-board-name span { font-size: 11px; }
+.radar-boards p { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.health { align-self: start; padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 750; white-space: nowrap; }
+.health.ok { color: var(--good); background: var(--good-soft); }
+.health.bad { color: var(--bad); background: var(--bad-soft); }
+.health.late, .health.waiting { color: var(--fair); background: var(--fair-soft); }
+.health.paused { color: var(--muted); background: var(--raise); }
+.radar-queue { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0 0 14px; }
+.radar-queue div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px; background: var(--raise); border-radius: 9px; }
+.radar-queue dt { color: var(--muted); font-size: 12px; }
+.radar-queue dd { margin: 0; font: 800 18px var(--body); }
 
 /* ---- the selected row (j / k) ---- */
 .row.is-active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
@@ -839,6 +889,7 @@ footer .keys kbd + kbd { margin-left: -2px; }
 
 /* ---- narrow screens ---- */
 @media (max-width: 1000px) {
+  .radar-grid { grid-template-columns: minmax(0, 1fr); }
   .skills-grid { grid-template-columns: minmax(0, 1fr); }
   .split.two { grid-template-columns: minmax(0, 1fr); }
   .digest-grid { grid-template-columns: minmax(0, 1fr); }
@@ -851,6 +902,8 @@ footer .keys kbd + kbd { margin-left: -2px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
+  .side .nav .extra-nav { display: none; }
+  .radar-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: sticky; z-index: 2; height: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
   .agent { margin: 0; justify-self: end; min-width: 0; padding: 0; gap: 6px; background: none; border: 0; }

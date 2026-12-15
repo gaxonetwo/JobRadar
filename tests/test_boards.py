@@ -319,6 +319,98 @@ def test_why_skipped(title: str, location: str, level: str | None, why: str | No
     assert why_skipped(title, location, level) == why
 
 
+@pytest.mark.parametrize(
+    ("title", "location", "why"),
+    [
+        ("AI 产品经理实习生", "北京", None),
+        ("大模型产品实习", "上海，中国", None),
+        ("AI Product Intern", "Shenzhen, China", None),
+        ("产品实习生", "", None),
+        ("AI 产品经理实习生", "New York, US", "not in China"),
+        ("算法实习生", "北京", "not a product internship"),
+        ("高级产品经理", "北京", "not a product internship"),
+    ],
+)
+def test_cn_product_intern_filter(title: str, location: str, why: str | None) -> None:
+    from jobradar.sources.boards.filters import why_skipped
+
+    assert why_skipped(title, location, mode="cn_product_intern") == why
+
+
+def test_company_subscriptions_persist_and_toggle(repo: Repo) -> None:
+    saved = repo.save_company_subscription("greenhouse:acme", "greenhouse", "acme", "Acme")
+    assert saved.enabled and saved.name == "Acme"
+    assert [(s.key, s.enabled) for s in repo.company_subscriptions()] == [("greenhouse:acme", True)]
+    assert repo.set_company_subscription(saved.key, False)
+    assert not repo.company_subscriptions()[0].enabled
+    repo.save_company_subscription(saved.key, "greenhouse", "acme", "Acme AI")
+    assert repo.company_subscriptions()[0].enabled
+    assert repo.company_subscriptions()[0].name == "Acme AI"
+    assert repo.delete_company_subscription(saved.key)
+    assert repo.company_subscriptions() == []
+
+
+def test_keyword_subscriptions_persist_and_toggle(repo: Repo) -> None:
+    saved = repo.save_keyword_subscription("  AI  产品  ", " 北京 ")
+    assert saved.keyword == "AI 产品" and saved.city == "北京"
+    assert repo.save_keyword_subscription("AI 产品", "北京").key == saved.key
+    assert len(repo.keyword_subscriptions()) == 1
+    assert repo.set_keyword_subscription(saved.key, False)
+    assert repo.keyword_subscriptions(enabled_only=True) == []
+    assert repo.save_keyword_subscription("AI 产品", "北京").enabled
+    assert repo.delete_keyword_subscription(saved.key)
+    assert repo.keyword_subscriptions() == []
+
+
+def test_watcher_refreshes_dashboard_subscriptions(
+    repo: Repo, queue: TaskQueue, clock: FakeClock
+) -> None:
+    watcher = BoardWatcher(BoardsConfig(companies=[]), repo, queue, Inbox(), clock=clock)
+    key = "greenhouse:acme"
+    assert key not in watcher.boards
+    repo.save_company_subscription(key, "greenhouse", "acme", "Acme")
+    assert watcher.queue_due() == 1
+    assert key in watcher.boards
+    assert repo.set_company_subscription(key, False)
+    assert watcher.queue_due() == 0
+    assert key not in watcher.boards
+
+
+@respx.mock
+async def test_paused_subscription_skips_queued_check(
+    repo: Repo, queue: TaskQueue, clock: FakeClock
+) -> None:
+    from jobradar.db.repo import TaskRecord
+
+    key = "greenhouse:acme"
+    repo.save_company_subscription(key, "greenhouse", "acme", "Acme")
+    watcher = BoardWatcher(BoardsConfig(companies=[]), repo, queue, Inbox(),
+                           httpx.AsyncClient(), clock=clock)  # fmt: skip
+    assert repo.set_company_subscription(key, False)
+    await watcher.check(TaskRecord(1, BOARD_CHECK, key, {}, 1))
+    assert repo.get_board(key).last_checked is None
+    await watcher.aclose()
+
+
+@respx.mock
+async def test_cn_product_intern_reaches_existing_ingest(
+    repo: Repo, queue: TaskQueue, clock: FakeClock
+) -> None:
+    inbox = Inbox()
+    config = BoardsConfig(companies=[STRIPE], filter_mode="cn_product_intern")
+    watcher = BoardWatcher(config, repo, queue, inbox, httpx.AsyncClient(), clock=clock)
+    route = respx.get(GH)
+    route.respond(json={"jobs": [gh_job(1, "AI 产品实习生", "北京")]})
+    await watcher.check_board(STRIPE)
+    assert [(m.message_id, m.quiet) for m in inbox.got] == [("1", True)]
+    inbox.got.clear()
+    route.respond(json={"jobs": [gh_job(1, "AI 产品实习生", "北京"),
+                                  gh_job(2, "Agent 产品实习生", "上海")]})  # fmt: skip
+    await watcher.check_board(STRIPE)
+    assert [m.message_id for m in inbox.got] == ["2"]
+    await watcher.aclose()
+
+
 @respx.mock
 async def test_skipped_postings_are_explained(
     repo: Repo, queue: TaskQueue, clock: FakeClock, caplog: pytest.LogCaptureFixture

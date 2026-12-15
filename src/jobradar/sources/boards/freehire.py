@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime
 from typing import Any
 
@@ -29,7 +30,7 @@ import httpx
 
 from jobradar.clock import Clock, to_iso, utcnow
 from jobradar.config import FreehireConfig
-from jobradar.db.models import Platform
+from jobradar.db.models import KeywordSubscription, Platform
 from jobradar.db.repo import Repo, TaskRecord
 from jobradar.pipeline.task_types import FREEHIRE_CHECK
 from jobradar.queue.tasks import TaskQueue
@@ -73,15 +74,52 @@ def post_text(job: dict[str, Any]) -> str:
     return "\n".join(line for line in lines if line and line != "Company")
 
 
-def why_not(job: dict[str, Any]) -> str | None:
+def why_not(job: dict[str, Any], mode: str = "india_tech") -> str | None:
     """Why a freehire posting isn't worth a look; None when it is."""
     if job.get("closed_at"):
         return "closed"
-    if job.get("is_tech") == "non_tech":
+    if mode == "india_tech" and job.get("is_tech") == "non_tech":
         return "not a tech role"
     if (job.get("reality") or {}).get("fake_freshness"):
         return "an old posting made to look new"
-    return why_skipped(str(job.get("title") or ""), str(job.get("location") or ""))
+    return why_skipped(str(job.get("title") or ""), str(job.get("location") or ""), mode=mode)
+
+
+_AI_PRODUCT = re.compile(r"产品|product", re.IGNORECASE)
+_AI_SALES = re.compile(
+    r"销售|商务拓展|客户经理|售前|解决方案|sales|business development|\bbd\b", re.IGNORECASE
+)
+_SENIOR = re.compile(
+    r"资深|高级|专家|总监|负责人|主管|\b(senior|staff|principal|director|head|lead)\b",
+    re.IGNORECASE,
+)
+
+
+def why_not_keyword(job: dict[str, Any], subscription: KeywordSubscription) -> str | None:
+    """Recheck API search hits locally; a broad text hit cannot become an alert alone."""
+    if job.get("closed_at") or (job.get("reality") or {}).get("fake_freshness"):
+        return "closed or stale"
+    city = subscription.city.casefold()
+    names = job.get("cities")
+    location = (
+        " ".join(str(name) for name in names)
+        if isinstance(names, list) and names
+        else str(job.get("location") or "")
+    ).casefold()
+    aliases = {"北京", "beijing", "北京市"} if city in {"北京", "beijing", "北京市"} else {city}
+    if not any(alias in location for alias in aliases):
+        return "wrong city"
+    title = str(job.get("title") or "")
+    if _SENIOR.search(title):
+        return "too senior"
+    keyword = subscription.keyword.casefold().replace(" ", "")
+    if keyword in {"ai产品", "ai产品岗", "ai产品经理"}:
+        return None if _AI_PRODUCT.search(title) else "wrong role"
+    if keyword in {"ai销售", "ai销售岗"}:
+        return None if _AI_SALES.search(title) else "wrong role"
+    terms = subscription.keyword.casefold().split()
+    haystack = f"{title} {job.get('description') or ''}".casefold()
+    return None if all(term in haystack for term in terms) else "wrong role"
 
 
 class FreehireWatcher:
@@ -113,14 +151,19 @@ class FreehireWatcher:
 
     async def tick(self, task: TaskRecord) -> None:
         try:
-            await self.check()
+            if self.config.enabled:
+                await self.check()
+            for subscription in self.repo.keyword_subscriptions(enabled_only=True):
+                await self.check(subscription)
         finally:
             # The other key: re-queueing the running task would run it again at once.
             self.schedule(self.config.every_minutes * 60, key="b" if task.key == "a" else "a")
 
     # ---- reading ------------------------------------------------------------------------------
 
-    def _params(self, offset: int) -> dict[str, str]:
+    def _params(
+        self, offset: int, subscription: KeywordSubscription | None = None
+    ) -> dict[str, str]:
         params = {
             "countries": ",".join(self.config.countries),
             "seniority": ",".join(self.config.seniority),
@@ -133,14 +176,25 @@ class FreehireWatcher:
         }
         if self.config.categories:
             params["category"] = ",".join(self.config.categories)
+        if subscription is not None:
+            # freehire's geography facets OR together: cities plus countries would widen.
+            params.pop("countries")
+            params.pop("seniority")
+            params.pop("category", None)
+            params["q"] = subscription.keyword
+            params["cities"] = (
+                "Beijing"
+                if subscription.city.casefold() in {"北京", "北京市", "beijing"}
+                else subscription.city
+            )
         return params
 
-    async def read(self) -> list[dict[str, Any]]:
+    async def read(self, subscription: KeywordSubscription | None = None) -> list[dict[str, Any]]:
         """Every posting in the search, newest first. Raises BoardUnavailable."""
         jobs: list[dict[str, Any]] = []
         for page in range(self.config.max_pages):
             try:
-                resp = await self.client.get(API, params=self._params(page * PAGE))
+                resp = await self.client.get(API, params=self._params(page * PAGE, subscription))
             except httpx.HTTPError as e:
                 raise BoardUnavailable(f"could not reach freehire: {type(e).__name__}") from e
             if resp.status_code != 200:
@@ -155,22 +209,35 @@ class FreehireWatcher:
             if ignored := meta.get("ignored_params"):
                 # A dropped filter returns the whole catalogue: never treat that as a result.
                 raise BoardUnavailable(f"freehire ignored the filters {ignored}")
-            jobs.extend(j for j in data if isinstance(j, dict) and j.get("url"))
+            for job in data:
+                if not isinstance(job, dict):
+                    continue
+                # Public search results may expose the freehire apply redirect instead
+                # of the employer's original URL. Keep the existing pipeline's `url` key.
+                if not job.get("url") and job.get("apply_url"):
+                    job["url"] = job["apply_url"]
+                if job.get("url"):
+                    jobs.append(job)
             if len(data) < PAGE or len(jobs) >= int(meta.get("total") or 0):
                 break
         return jobs
 
-    async def check(self) -> int:
+    async def check(self, subscription: KeywordSubscription | None = None) -> int:
         """One read. Returns how many postings were passed on."""
-        board = self.repo.get_board(KEY)
+        board = self.repo.get_board(KEY if subscription is None else f"freehire:{subscription.key}")
         now = self.clock()
         board.last_checked = to_iso(now)
         try:
-            jobs = await self.read()
+            jobs = await self.read(subscription)
         except BoardUnavailable as e:
             board.last_error = str(e)
             self.repo.save_board(board)
             log.info("freehire unavailable", extra={"error": str(e)[:200]})
+            return 0
+
+        if subscription is not None and subscription.key not in {
+            item.key for item in self.repo.keyword_subscriptions(enabled_only=True)
+        }:
             return 0
 
         current = {self._id(j): str(j["url"]) for j in jobs}
@@ -179,7 +246,7 @@ class FreehireWatcher:
         passed: list[dict[str, Any]] = []
         if seen is None:
             # Newest first, already India and junior: the ones that pass, quietly (no email).
-            fits = [j for j in jobs if why_not(j) is None]
+            fits = [j for j in jobs if self._why_not(j, subscription) is None]
             fits = fits[: first_read.allowance(self.repo, now, len(fits))]
             for job in fits:
                 await self.emit(self._message(job, now, quiet=True))
@@ -191,7 +258,7 @@ class FreehireWatcher:
         else:
             fresh = [j for j in jobs if self._id(j) not in seen]
             for job in fresh:
-                why = why_not(job)
+                why = self._why_not(job, subscription)
                 about = {"title": str(job.get("title"))[:80],
                          "company": str(job.get("company"))[:40],
                          "where": str(job.get("location"))[:60]}  # fmt: skip
@@ -201,7 +268,7 @@ class FreehireWatcher:
                 else:
                     log.info("freehire posting skipped", extra=about | {"why": why})
             if fresh:
-                board.latest_json = self._latest(fresh[0], now)
+                board.latest_json = self._latest(fresh[0], now, subscription)
             if len(passed) > MAX_NEW:
                 log.warning("freehire passed on too many at once; keeping the newest 20",
                             extra={"new": len(passed)})  # fmt: skip
@@ -221,6 +288,13 @@ class FreehireWatcher:
     def _id(job: dict[str, Any]) -> str:
         return str(job.get("public_slug") or job.get("external_id") or job.get("url"))
 
+    def _why_not(self, job: dict[str, Any], subscription: KeywordSubscription | None) -> str | None:
+        return (
+            why_not(job, self.config.filter_mode)
+            if subscription is None
+            else why_not_keyword(job, subscription)
+        )
+
     def _message(self, job: dict[str, Any], now: datetime, quiet: bool = False) -> IncomingMessage:
         source = str(job.get("source") or "freehire")
         return IncomingMessage(
@@ -235,9 +309,10 @@ class FreehireWatcher:
             quiet=quiet,
         )
 
-    @staticmethod
-    def _latest(job: dict[str, Any], now: datetime) -> str:
-        why = why_not(job)
+    def _latest(
+        self, job: dict[str, Any], now: datetime, subscription: KeywordSubscription | None = None
+    ) -> str:
+        why = self._why_not(job, subscription)
         return json.dumps({
             "title": str(job.get("title") or ""), "where": str(job.get("location") or ""),
             "verdict": "passed" if why is None else why, "seen": to_iso(now),

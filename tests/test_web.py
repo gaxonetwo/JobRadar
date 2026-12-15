@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from jobradar.config import WebConfig
-from jobradar.db.models import JobStatus, Platform
+from jobradar.db.models import FeedBoard, JobStatus, Platform
 from jobradar.db.repo import Repo
 from jobradar.pipeline.schemas import JobPosting
 from jobradar.queue.tasks import TaskQueue
@@ -193,14 +193,139 @@ def test_pages_render(client: TestClient, repo: Repo) -> None:
     assert job.status_code == 200 and "https://acme.com/jobs/a" in job.text
     assert client.get("/static/app.css").status_code == 200
     assert client.get("/static/app.js").status_code == 200
-    assert '<symbol id="blip"' in today.text and "Good afternoon" in today.text
+    assert '<symbol id="blip"' in today.text and "下午好" in today.text
+    assert '<html lang="zh-CN">' in today.text
+
+
+def test_company_subscription_form(client: TestClient, repo: Repo) -> None:
+    page = client.get("/subscriptions")
+    assert page.status_code == 200 and "添加企业招聘板" in page.text
+    from jobradar.web.app import page_token
+
+    token = page_token(repo)
+    url = "https://job-boards.greenhouse.io/acme"
+    assert (
+        client.post("/subscriptions/company", data={"name": "Acme", "url": url}).status_code == 403
+    )
+    bad = client.post(
+        "/subscriptions/company",
+        data={"token": token, "name": "Acme", "url": "https://example.com/jobs"},
+    )
+    assert bad.status_code == 400 and repo.company_subscriptions() == []
+    added = client.post(
+        "/subscriptions/company",
+        data={"token": token, "name": "Acme", "url": url},
+        follow_redirects=False,
+    )
+    assert added.status_code == 303
+    assert "Acme" in client.get("/subscriptions").text
+    key = "greenhouse:acme"
+    paused = client.post(
+        "/subscriptions/company/action",
+        data={"token": token, "key": key, "action": "pause"},
+        follow_redirects=False,
+    )
+    assert paused.status_code == 303 and not repo.company_subscriptions()[0].enabled
+    deleted = client.post(
+        "/subscriptions/company/action",
+        data={"token": token, "key": key, "action": "delete"},
+        follow_redirects=False,
+    )
+    assert deleted.status_code == 303 and repo.company_subscriptions() == []
+
+
+def test_keyword_subscription_form(client: TestClient, repo: Repo) -> None:
+    page = client.get("/subscriptions")
+    assert page.status_code == 200 and "添加关键词订阅" in page.text
+    from jobradar.web.app import page_token
+
+    token = page_token(repo)
+    assert (
+        client.post(
+            "/subscriptions/keyword", data={"keyword": "AI 产品", "city": "北京"}
+        ).status_code
+        == 403
+    )
+    invalid = client.post(
+        "/subscriptions/keyword", data={"token": token, "keyword": " ", "city": "北京"}
+    )
+    assert invalid.status_code == 400 and repo.keyword_subscriptions() == []
+    for keyword in ("AI 产品", "AI 销售"):
+        added = client.post(
+            "/subscriptions/keyword",
+            data={"token": token, "keyword": keyword, "city": "北京"},
+            follow_redirects=False,
+        )
+        assert added.status_code == 303
+    assert len(repo.keyword_subscriptions()) == 2
+    assert "AI 销售" in client.get("/subscriptions").text
+    key = repo.keyword_subscriptions()[0].key
+    paused = client.post(
+        "/subscriptions/keyword/action",
+        data={"token": token, "key": key, "action": "pause"},
+        follow_redirects=False,
+    )
+    assert paused.status_code == 303
+    assert not next(s for s in repo.keyword_subscriptions() if s.key == key).enabled
+    deleted = client.post(
+        "/subscriptions/keyword/action",
+        data={"token": token, "key": key, "action": "delete"},
+        follow_redirects=False,
+    )
+    assert deleted.status_code == 303 and len(repo.keyword_subscriptions()) == 1
+
+
+def test_radar_shows_real_activity_and_board_health(
+    client: TestClient, repo: Repo, clock: FakeClock
+) -> None:
+    add(repo, "ai", company="Acme", role="AI Product Intern", score=88)
+    repo.save_company_subscription("greenhouse:acme", "greenhouse", "acme", "Acme")
+    waiting = client.get("/radar")
+    assert waiting.status_code == 200
+    assert "AI Product Intern" not in waiting.text  # summary, not an invented job list
+    assert "尚未检查" in waiting.text
+    repo.save_board(
+        FeedBoard(
+            key="greenhouse:acme",
+            last_checked="2026-10-08T09:00:00.000000Z",
+            last_ok="2026-10-08T09:00:00.000000Z",
+            jobs_on_board=12,
+            new_total=2,
+        )
+    )
+    page = client.get("/radar")
+    assert "Acme" in page.text and "监测正常" in page.text
+    assert "在招 12 个" in page.text and "已传入 2 个" in page.text
+    state = repo.get_board("greenhouse:acme")
+    state.last_error = "board returned 503"
+    repo.save_board(state)
+    assert "需要处理" in client.get("/radar").text
+
+
+def test_radar_empty_state(client: TestClient) -> None:
+    page = client.get("/radar")
+    assert page.status_code == 200
+    assert "尚未订阅企业招聘板" in page.text
+    assert "近 14 天暂无高匹配岗位" in page.text
+
+
+def test_dashboard_uses_chinese_labels_without_rewriting_job_content(
+    client: TestClient, repo: Repo
+) -> None:
+    add(repo, "cn", role="AI Product Intern", company="Acme", score=88)
+    radar = client.get("/radar")
+    jobs = client.get("/jobs")
+    assert '<html lang="zh-CN">' in radar.text
+    assert "搜索总览" in radar.text and "投递进度" in radar.text
+    assert "全部岗位" in jobs.text and "新岗位" in jobs.text
+    assert "AI Product Intern" in jobs.text and "Acme" in jobs.text
 
 
 def test_errors_are_pages(client: TestClient) -> None:
     missing = client.get("/jobs/nope")
-    assert missing.status_code == 404 and "Not found" in missing.text
+    assert missing.status_code == 404 and "页面不存在" in missing.text
     bad = client.get("/jobs?page=abc")
-    assert bad.status_code == 400 and "doesn't look right" in bad.text
+    assert bad.status_code == 400 and "链接格式有误" in bad.text
 
 
 def test_job_text_is_escaped(client: TestClient, repo: Repo) -> None:
@@ -312,7 +437,9 @@ def test_quick_filter_tags(repo: Repo, clock: FakeClock) -> None:
 def test_palette_search(client: TestClient, repo: Repo) -> None:
     add(repo, "r", company="Rubrik", role="SDE")
     jobs = client.get("/api/search", params={"q": "rub"}).json()["jobs"]
-    assert jobs == [{"id": "r", "role": "SDE", "company": "Rubrik", "score": 90, "status": "New"}]
+    assert jobs == [
+        {"id": "r", "role": "SDE", "company": "Rubrik", "score": 90, "status": "新岗位"}
+    ]
     assert client.get("/api/search").json() == {"jobs": []}
 
 
@@ -409,9 +536,9 @@ def test_a_button_click(client: TestClient, repo: Repo) -> None:
     headers = {"x-jobradar-token": token, "content-type": "application/x-www-form-urlencoded"}
     out = client.post("/jobs/j/act", content="action=applied", headers=headers).json()
     assert (out["ok"], out["status"], out["undo"]) == (True, "applied", "new")
-    assert 'data-id="j"' in out["row"] and "Interview" in out["row"]  # the row's next buttons
+    assert 'data-id="j"' in out["row"] and "面试中" in out["row"]  # the row's next buttons
     again = client.post("/jobs/j/act", content="action=skip", headers=headers)
-    assert again.status_code == 409 and "is Applied now" in again.json()["message"]
+    assert again.status_code == 409 and "状态未更改" in again.json()["message"]
     undo = client.post("/jobs/j/status", content="status=new", headers=headers).json()
     assert undo["ok"] and undo["status"] == "new"
     assert (
@@ -517,7 +644,7 @@ def test_resume_files_only_from_the_output_folder(
     assert client.get("/files/12345").status_code == 404
     page = client.get("/jobs/j").text
     assert f'href="/files/{good.id}"' in page and f'href="/files/{good.id}?cover=1"' in page
-    assert "✓ Python" in page and "Version 2" in page and "File not found" in page
+    assert "✓ Python" in page and "版本 2" in page and "文件不存在" in page
 
 
 def test_build_resume_button(repo: Repo, tmp_path: Path, clock: FakeClock) -> None:
@@ -536,7 +663,7 @@ def test_build_resume_button(repo: Repo, tmp_path: Path, clock: FakeClock) -> No
     out = client.post("/jobs/j/resume", content="", headers=headers).json()
     assert out["ok"] and out["count"] == 0
     assert client.get("/api/jobs/j/resumes").json() == {"count": 0, "building": True}
-    assert "Building…" in client.get("/jobs/j").text
+    assert "生成中…" in client.get("/jobs/j").text
 
 
 def test_follow_up_draft_on_an_applied_job(repo: Repo, tmp_path: Path, clock: FakeClock) -> None:
@@ -546,8 +673,8 @@ def test_follow_up_draft_on_an_applied_job(repo: Repo, tmp_path: Path, clock: Fa
         create_app(with_storage(tmp_path), repo, clock), base_url="http://127.0.0.1:8080"
     )
     page = client.get("/jobs/j").text
-    assert "Follow-up email" in page and "SDE role at Rubrik" in page and "mailto:" in page
-    assert "Follow-up email" not in client.get("/jobs/n").text
+    assert "跟进邮件草稿" in page and "SDE role at Rubrik" in page and "mailto:" in page
+    assert "跟进邮件草稿" not in client.get("/jobs/n").text
 
 
 def test_alert_emails_link_to_the_dashboard(repo: Repo, tmp_path: Path) -> None:
@@ -605,7 +732,7 @@ def test_filters_by_score_age_and_source(repo: Repo, clock: FakeClock) -> None:
 def test_all_jobs_page_with_filters(client: TestClient, repo: Repo) -> None:
     add(repo, "k", company="Acme", role="Kafka Engineer", score=91)
     page = client.get("/jobs", params={"q": "kafka", "min": 90, "remote": "", "sort": "relevance"})
-    assert page.status_code == 200 and "Kafka Engineer" in page.text and "1 filter" in page.text
+    assert page.status_code == 200 and "Kafka Engineer" in page.text and "1 个筛选条件" in page.text
     assert client.get("/jobs", params={"min": 37}).status_code == 200  # an odd value: ignored
 
 
@@ -668,16 +795,16 @@ def test_skills_page_and_i_know_this(repo: Repo, tmp_path: Path, clock: FakeCloc
     assert [r.name for r in page.have] == ["Python"] and len(page.missing[0].samples) == 3
     client = TestClient(create_app(s, repo, clock), base_url="http://127.0.0.1:8080")
     listing = client.get("/skills").text
-    assert "Skills you keep missing" in listing and '<span class="gh-name">AWS</span>' in listing
+    assert "经常缺少的技能" in listing and '<span class="gh-name">AWS</span>' in listing
     assert (
         page.missing[0].dots == ["must"] * 3 and "3 of 3 jobs ask for AWS outright" in page.verdict
     )
     aws = client.get("/skills/aws")
     assert aws.status_code == 200 and '<h1 class="sk-name">AWS</h1>' in aws.text
-    assert aws.text.count('class="tile k-must"') == 3 and "<b>3</b> must have" in aws.text
-    assert "3 of 3 jobs ask for AWS outright" in aws.text and "<mark>AWS</mark>" in aws.text
+    assert aws.text.count('class="tile k-must"') == 3 and "<b>3</b> 必备" in aws.text
+    assert "3 个岗位中有 3 个明确要求 AWS" in aws.text and "<mark>AWS</mark>" in aws.text
     cpp = client.get("/skills/c%2B%2B").text
-    assert "The one job naming C++ takes Python instead, which you have." in cpp
+    assert "提到 C++ 的这个岗位也接受你已掌握的 Python" in cpp
     assert client.get("/skills/cobol").status_code == 404
     form = {"content-type": "application/x-www-form-urlencoded"}
     assert client.post("/skills/know", content="skill=AWS", headers=form).status_code == 403
@@ -719,7 +846,7 @@ def test_web_url_is_the_phone_address(repo: Repo, clock: FakeClock) -> None:
     assert dashboard_url(s) == "https://laptop.tail1234.ts.net"  # email links work on the phone
     client = TestClient(create_app(s, repo, clock), base_url="http://127.0.0.1:8080")
     page = client.get("/", headers={"host": "laptop.tail1234.ts.net"})
-    assert page.status_code == 200 and "saved in JobRadar right away" in page.text
+    assert page.status_code == 200 and "修改会立即保存到 JobRadar" in page.text
     assert client.get("/", headers={"host": "evil.example"}).status_code == 400
     add(repo, "a", company="Acme")
     token = repo.get_setting("web_token") or ""

@@ -7,6 +7,7 @@ sources:
     backfill_days: 3
   boards:                   # company job boards, read directly: jobs arrive minutes after posting
     enabled: true
+    filter_mode: india_tech  # cn_product_intern: China-based product internships
     every_minutes: 20       # each board is read this often (spread out)
     # One section per hiring system: "Name: board name", the last part of the board's
     # address (job-boards.greenhouse.io/stripe -> stripe). A link to the board works too.
@@ -25,6 +26,7 @@ sources:
       Zensar:    fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com/CX_1          # or the careers link
   freehire:                 # freehire.me's job search: ~90 hiring systems in one public API
     enabled: false
+    filter_mode: india_tech  # use cn_product_intern with countries: [CN]
     every_minutes: 30       # at least 15: someone else's free service
     countries: [IN]
     seniority: [intern, junior]

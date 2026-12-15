@@ -1,35 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Setup · JobRadar{% endblock %}
+{% block title %}初始设置 · JobRadar{% endblock %}
 {% block main_class %}form-page{% endblock %}
 {% block main %}
 <header class="form-head">
-  <h1>Set up JobRadar</h1>
-  <p class="lede">Two steps: your resume, then what you're looking for. You can change both any time here or with <code>jobradar init</code>.</p>
+  <h1>设置 JobRadar</h1>
+  <p class="lede">只需两步：导入简历，再设置求职偏好。之后可在此页面或通过 <code>jobradar init</code> 修改。</p>
 </header>
 
-{% if msg %}<p class="notice{{ ' good' if not msg.startswith('!') }}" role="status">{{ msg.lstrip('! ') }}</p>{% endif %}
+{% if msg %}<p class="notice{{ ' good' if not msg.startswith('!') }}" role="status">{{ msg.lstrip('! ')|zh }}</p>{% endif %}
 {% for name, where in s.missing_keys %}
-<p class="notice">Add your AI key first: put <code>{{ name }}=&lt;your key&gt;</code> in the <code>.env</code> file (get one at <a href="{{ where }}" rel="noreferrer">{{ where }}</a>), then restart <code>jobradar run</code>. Keys never go into this page.</p>
+<p class="notice">请先添加 AI 密钥：在 <code>.env</code> 中写入 <code>{{ name }}=&lt;密钥&gt;</code>（获取地址：<a href="{{ where }}" rel="noreferrer">{{ where }}</a>），然后重启 <code>jobradar run</code>。不要在此页面输入密钥。</p>
 {% endfor %}
 
 <section class="panel step" aria-labelledby="step-resume">
   <p class="step-no">1</p>
   <div class="step-body">
-    <h2 id="step-resume">Your resume</h2>
+    <h2 id="step-resume">你的简历</h2>
     {% if s.has_profile %}
-    <p>Your profile is ready. Every resume JobRadar builds uses only the facts in it.</p>
-    <p><a class="btn" href="/profile">Check your profile</a></p>
+    <p>个人资料已准备好。JobRadar 生成的简历只使用其中的事实。</p>
+    <p><a class="btn" href="/profile">检查个人资料</a></p>
     {% else %}
-    <p>JobRadar reads it once to make your profile, so you don't type it in. Your name, email, phone and links stay on this computer; the rest goes to the AI in one call. Anything the AI adds that your resume doesn't say is left out.</p>
+    <p>JobRadar 会读取一次简历并生成个人资料。姓名、邮箱、电话和链接仅保留在本机；其余内容会发送给 AI 处理。AI 添加但简历中没有的事实会被剔除。</p>
     <form class="upload" data-resume-upload>
-      <label class="file"><span>PDF, .txt or .md, up to 5 MB</span><input type="file" name="resume" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" required></label>
-      <button class="btn" type="submit" data-upload-button>Read my resume</button>
+      <label class="file"><span>支持 PDF、.txt、.md，最大 5 MB</span><input type="file" name="resume" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" required></label>
+      <button class="btn" type="submit" data-upload-button>导入简历</button>
     </form>
     <p class="upload-status" data-upload-status role="status" aria-live="polite" hidden></p>
     <div class="upload-result" data-upload-result hidden>
-      <p class="faint" data-upload-dropped-label hidden>Left out, because your resume doesn't say it:</p>
+      <p class="faint" data-upload-dropped-label hidden>以下内容未在简历中出现，已被剔除：</p>
       <ul class="dropped" data-upload-dropped></ul>
-      <p><a class="btn" href="/profile">Check your profile</a></p>
+      <p><a class="btn" href="/profile">检查个人资料</a></p>
     </div>
     {% endif %}
   </div>
@@ -38,26 +38,26 @@
 <section class="panel step" id="prefs" aria-labelledby="step-prefs">
   <p class="step-no">2</p>
   <div class="step-body">
-    <h2 id="step-prefs">What you're looking for</h2>
+    <h2 id="step-prefs">求职偏好</h2>
     <form method="post" action="/setup/preferences" class="fields">
       <input type="hidden" name="token" value="{{ token }}">
       <fieldset>
-        <legend>Roles</legend>
+        <legend>目标岗位</legend>
         <div class="checks">
           {% for role, on in s.roles %}<label class="check"><input type="checkbox" name="role" value="{{ role }}" {% if on %}checked{% endif %}><span>{{ role }}</span></label>{% endfor %}
         </div>
-        <label class="field"><span>Other roles, comma separated</span><input type="text" name="other_roles" value="{{ s.other_roles }}" placeholder="Embedded Engineer"></label>
+        <label class="field"><span>其他岗位（用逗号分隔）</span><input type="text" name="other_roles" value="{{ s.other_roles }}" placeholder="AI 产品实习生"></label>
       </fieldset>
       <div class="field-row">
-        <label class="field narrow"><span>Graduation year</span><input type="number" name="year" min="1990" max="2100" value="{{ s.answers.graduation_year }}" required></label>
-        <label class="field"><span>Your degree (and others to accept)</span><input type="text" name="degrees" value="{{ s.answers.degrees|join(', ') }}" placeholder="B.Tech, BE"></label>
+        <label class="field narrow"><span>毕业年份</span><input type="number" name="year" min="1990" max="2100" value="{{ s.answers.graduation_year }}" required></label>
+        <label class="field"><span>学历（及可接受的其他学历）</span><input type="text" name="degrees" value="{{ s.answers.degrees|join(', ') }}" placeholder="本科、硕士"></label>
       </div>
-      <label class="field"><span>Cities you'd work in, plus Remote (empty: anywhere)</span><input type="text" name="locations" value="{{ s.answers.locations|join(', ') }}" placeholder="Pune, Bengaluru, Remote"></label>
-      <label class="check wide"><input type="checkbox" name="branch_strict" value="1" {% if s.answers.branch_strict %}checked{% endif %}><span>Hide jobs open only to CSE/IT branches <span class="faint">(tick this if your branch is neither)</span></span></label>
-      <label class="check wide"><input type="checkbox" name="starter" value="1" {% if s.answers.starter_boards %}checked{% endif %}><span>Watch {{ s.starter_now }} company job boards that hire for these roles, plus freehire.me's search{% if s.watching %} <span class="faint">(you watch {{ s.watching }} boards; ones you have are skipped)</span>{% endif %}</span></label>
+      <label class="field"><span>愿意工作的城市，可包含 Remote（留空表示不限）</span><input type="text" name="locations" value="{{ s.answers.locations|join(', ') }}" placeholder="北京、上海、Remote"></label>
+      <label class="check wide"><input type="checkbox" name="branch_strict" value="1" {% if s.answers.branch_strict %}checked{% endif %}><span>隐藏仅面向计算机相关专业的岗位 <span class="faint">（如果你的专业不符合，可勾选）</span></span></label>
+      <label class="check wide"><input type="checkbox" name="starter" value="1" {% if s.answers.starter_boards %}checked{% endif %}><span>监测 {{ s.starter_now }} 个相关企业招聘板及 freehire.me 搜索{% if s.watching %} <span class="faint">（当前已监测 {{ s.watching }} 个；已有的会跳过）</span>{% endif %}</span></label>
       <div class="form-actions">
-        <button class="btn" type="submit">Save</button>
-        <p class="faint">Saving rewrites config.yaml without its comments; the old file is kept as a dated copy. Restart <code>jobradar run</code> to use the changes.</p>
+        <button class="btn" type="submit">保存</button>
+        <p class="faint">保存会重写 config.yaml，原文件会按日期备份，但注释不会保留。重启 <code>jobradar run</code> 后生效。</p>
       </div>
     </form>
   </div>

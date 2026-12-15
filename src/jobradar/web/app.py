@@ -7,6 +7,8 @@ open, so requests naming any other host are refused (that stops a site posing as
 "DNS rebinding"), and pages may not be framed or load anything from elsewhere.
 """
 
+# ruff: noqa: RUF001 - Chinese punctuation is intentional in interface copy.
+
 from __future__ import annotations
 
 import hashlib
@@ -29,20 +31,22 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from jobradar import profile_import as importer
 from jobradar.clock import Clock, utcnow
-from jobradar.config import ConfigError, Settings, config_path
+from jobradar.config import BoardRef, ConfigError, Settings, board_from_link, config_path
 from jobradar.db.repo import Repo
 from jobradar.llm import LLM
 from jobradar.pipeline import status_rules as rules
-from jobradar.pipeline.task_types import BUILD_RESUME
+from jobradar.pipeline.task_types import BUILD_RESUME, FREEHIRE_CHECK
 from jobradar.profile import add_skill, load_profile, resume_problems
 from jobradar.queue.tasks import TaskQueue
 from jobradar.sinks.digest import build_digest, gather
 from jobradar.web import profile_form, setup_views, views
+from jobradar.web.locale import take_zh, zh
 
 log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
@@ -137,6 +141,8 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.filters["zh"] = zh
+    templates.env.filters["take_zh"] = take_zh
     good = config.scoring.alert_above
     templates.env.globals.update(
         good=good, fair=config.scoring.hide_below, asset=asset, token=token,
@@ -198,6 +204,131 @@ def create_app(
                       quiet_after=config.notify.followup_after_days,
                       funnel=views.funnel(repo, good),
                       by_source=views.source_strip(repo, tz))  # fmt: skip
+
+    @app.get("/subscriptions", response_class=HTMLResponse)
+    def subscriptions(request: Request) -> HTMLResponse:
+        keywords = repo.keyword_subscriptions()
+        return render(
+            request,
+            "subscriptions.html",
+            "subscriptions",
+            subscriptions=repo.company_subscriptions(),
+            keywords=keywords,
+            keyword_boards=repo.boards_by_key([f"freehire:{item.key}" for item in keywords]),
+            freehire_minutes=config.sources.freehire.every_minutes,
+            static_boards=config.sources.boards.companies,
+            watching=config.sources.boards.enabled,
+        )
+
+    @app.post("/subscriptions/keyword")
+    async def add_keyword_subscription(request: Request) -> Response:
+        fields = await checked_form(request)
+        keyword = fields.get("keyword", "").strip()
+        city = fields.get("city", "").strip()
+        try:
+            repo.save_keyword_subscription(keyword, city)
+        except ValueError:
+            keywords = repo.keyword_subscriptions()
+            return render(
+                request,
+                "subscriptions.html",
+                "subscriptions",
+                400,
+                subscriptions=repo.company_subscriptions(),
+                keywords=keywords,
+                keyword_boards=repo.boards_by_key([f"freehire:{item.key}" for item in keywords]),
+                freehire_minutes=config.sources.freehire.every_minutes,
+                static_boards=config.sources.boards.companies,
+                watching=config.sources.boards.enabled,
+                error="请填写岗位关键词和城市，关键词不超过 80 字，城市不超过 60 字。",
+            )
+        queue.enqueue(FREEHIRE_CHECK, "new")
+        nudge()
+        return RedirectResponse("/subscriptions", status_code=303)
+
+    @app.post("/subscriptions/keyword/action")
+    async def change_keyword_subscription(request: Request) -> Response:
+        fields = await checked_form(request)
+        key = fields.get("key", "")
+        action = fields.get("action", "")
+        if action == "pause":
+            changed = repo.set_keyword_subscription(key, False)
+        elif action == "resume":
+            changed = repo.set_keyword_subscription(key, True)
+        elif action == "delete":
+            changed = repo.delete_keyword_subscription(key)
+        else:
+            raise HTTPException(status_code=400)
+        if not changed:
+            raise HTTPException(status_code=404)
+        if action == "resume":
+            queue.enqueue(FREEHIRE_CHECK, "new")
+        nudge()
+        return RedirectResponse("/subscriptions", status_code=303)
+
+    @app.get("/radar", response_class=HTMLResponse)
+    def radar(request: Request) -> HTMLResponse:
+        now = clock()
+        return render(
+            request,
+            "radar.html",
+            "radar",
+            pulse=views.pulse(repo, good, now, tz),
+            sources=views.sources(repo, good, now),
+            funnel=views.funnel(repo, good),
+            boards=views.radar_boards(repo, settings, now),
+            tasks=repo.task_counts(),
+        )
+
+    @app.post("/subscriptions/company")
+    async def add_company_subscription(request: Request) -> Response:
+        fields = await checked_form(request)
+        link = fields.get("url", "").strip()
+        name = fields.get("name", "").strip()
+        try:
+            ats, company = board_from_link(link)
+            ref = BoardRef(ats=ats, company=company, name=name or None)
+            if ref.key in {board.key for board in config.sources.boards.companies}:
+                raise ValueError("该招聘板已在 config.yaml 中配置")
+        except (ValueError, ValidationError) as exc:
+            return render(
+                request,
+                "subscriptions.html",
+                "subscriptions",
+                400,
+                subscriptions=repo.company_subscriptions(),
+                keywords=repo.keyword_subscriptions(),
+                keyword_boards=repo.boards_by_key(
+                    [f"freehire:{item.key}" for item in repo.keyword_subscriptions()]
+                ),
+                freehire_minutes=config.sources.freehire.every_minutes,
+                static_boards=config.sources.boards.companies,
+                watching=config.sources.boards.enabled,
+                error=zh(str(exc))
+                if "config.yaml" in str(exc)
+                else "招聘板链接无效，请检查链接后重试。",
+            )
+        repo.save_company_subscription(ref.key, ref.ats, ref.company, ref.name or ref.company)
+        nudge()
+        return RedirectResponse("/subscriptions", status_code=303)
+
+    @app.post("/subscriptions/company/action")
+    async def change_company_subscription(request: Request) -> Response:
+        fields = await checked_form(request)
+        key = fields.get("key", "")
+        action = fields.get("action", "")
+        if action == "pause":
+            changed = repo.set_company_subscription(key, False)
+        elif action == "resume":
+            changed = repo.set_company_subscription(key, True)
+        elif action == "delete":
+            changed = repo.delete_company_subscription(key)
+        else:
+            raise HTTPException(status_code=400)
+        if not changed:
+            raise HTTPException(status_code=404)
+        nudge()
+        return RedirectResponse("/subscriptions", status_code=303)
 
     @app.get("/jobs", response_class=HTMLResponse)
     def jobs(
@@ -295,8 +426,8 @@ def create_app(
                     c=views.card(job, tz, clock()), with_status=True
                 )
             return JSONResponse(
-                {"ok": outcome.ok, "message": outcome.message, "status": outcome.after,
-                 "label": views.label(outcome.after),
+                {"ok": outcome.ok, "message": zh(outcome.message), "status": outcome.after,
+                 "label": zh(views.label(outcome.after)),
                  "undo": undo if outcome.ok and outcome.before != outcome.after else None,
                  "row": row},
                 status_code=200 if outcome.ok else 409,
@@ -347,11 +478,11 @@ def create_app(
         if job is None:
             raise HTTPException(status_code=404)
         if not config.resume.enabled:
-            message, ok = "Resumes are off (resume.enabled in config.yaml).", False
+            message, ok = "简历生成功能未启用（请检查 config.yaml 中的 resume.enabled）。", False
         else:
             queue.enqueue(BUILD_RESUME, job.id, {"why": "manual"})
             nudge()
-            message, ok = f"Building a resume for {views.card(job, tz).role}…", True
+            message, ok = f"正在为 {views.card(job, tz).role} 生成简历…", True
         log.info("your dashboard resume", extra={"job_id": job_id[:10], "ok": ok})
         if request.headers.get("x-jobradar-token"):
             return JSONResponse({"ok": ok, "message": message,
@@ -393,8 +524,9 @@ def create_app(
             ok, message = False, str(e)
         else:
             ok = True
-            message = (f"Added {name} to your profile (backup: {backup}). Matching counts it "
-                       "from the next restart of jobradar run.")  # fmt: skip
+            message = (
+                f"已将 {name} 加入个人资料（备份：{backup}）。重启 jobradar run 后将用于匹配。"
+            )
             log.info("your dashboard skill", extra={"skill": name[:60]})
         if request.headers.get("x-jobradar-token"):
             return JSONResponse({"ok": ok, "message": message}, status_code=200 if ok else 409)
@@ -424,14 +556,14 @@ def create_app(
         """A resume file, sent by the page's script as the raw request body (read in memory,
         never saved). Makes profile.yaml when there's none yet."""
         if int(request.headers.get("content-length") or 0) > importer.MAX_BYTES:
-            return JSONResponse({"ok": False, "message": "That file is over 5 MB."}, 413)
+            return JSONResponse({"ok": False, "message": "文件超过 5 MB。"}, 413)
         check_origin(request, request.headers.get("x-jobradar-token", ""))
         path = config.matching.profile_path
         if path.exists():
             return JSONResponse(
                 {
                     "ok": False,
-                    "message": "You already have a profile: edit it on the Profile page.",
+                    "message": "个人资料已存在，请在个人资料页面编辑。",
                 },
                 409,
             )
@@ -439,8 +571,9 @@ def create_app(
             return JSONResponse(
                 {
                     "ok": False,
-                    "message": f"Reading a resume needs an AI key: "
-                    f"add {missing[0]} to .env, then restart JobRadar.",
+                    "message": (
+                        f"读取简历需要 AI 密钥。请在 .env 中添加 {missing[0]}，然后重启 JobRadar。"
+                    ),
                 },
                 409,
             )
@@ -466,7 +599,7 @@ def create_app(
                 "ok": True,
                 "bullets": imported.bullets,
                 "dropped": imported.dropped,
-                "message": f"Made your profile: {imported.bullets} bullets.",
+                "message": f"个人资料已生成，共 {imported.bullets} 条经历要点。",
             }
         )
 
@@ -498,13 +631,15 @@ def create_app(
         stamp = clock().astimezone(tz).strftime("%Y%m%d-%H%M%S")
         backup = setup_views.write_profile(config.matching.profile_path, new, stamp)
         log.info("your dashboard profile edit")
-        message = (f"Saved (the old one is {backup}). Matching uses it from the next restart "
-                   "of jobradar run.")  # fmt: skip
+        message = f"已保存（旧版备份：{backup}）。重启 jobradar run 后将用于匹配。"
         return RedirectResponse(f"/profile?note={leave_note(message)}", status_code=303)
 
     @app.get("/api/search")
     def api_search(q: str = "") -> JSONResponse:
-        return JSONResponse({"jobs": views.search(repo, q)})
+        jobs = views.search(repo, q)
+        for job in jobs:
+            job["status"] = zh(job["status"])
+        return JSONResponse({"jobs": jobs})
 
     return app
 

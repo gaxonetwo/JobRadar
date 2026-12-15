@@ -40,6 +40,22 @@ _SENIOR = re.compile(
 )
 # SmartRecruiters' experience levels that can't be a fresher job.
 _SENIOR_LEVELS = {"mid_senior_level", "director", "executive"}
+_CHINA = re.compile(
+    r"中国|北京|上海|深圳|广州|杭州|成都|武汉|南京|苏州|西安|天津|重庆|厦门|"
+    r"合肥|长沙|郑州|青岛|宁波|福州|china|beijing|shanghai|shenzhen|guangzhou|"
+    r"hangzhou|chengdu|wuhan|nanjing|suzhou|xi.?an|tianjin|chongqing|xiamen",
+    re.IGNORECASE,
+)
+_PRODUCT_INTERN = re.compile(
+    r"产品.{0,8}(实习|intern)|实习.{0,8}产品|product.{0,12}intern|"
+    r"intern.{0,12}product",
+    re.IGNORECASE,
+)
+_PRODUCT_SENIOR = re.compile(
+    r"资深|高级|专家|总监|负责人|主管|"
+    r"\b(senior|staff|principal|lead|director|head)\b",
+    re.IGNORECASE,
+)
 
 
 def where_ok(location: str) -> bool:
@@ -60,8 +76,20 @@ def level_ok(level: str | None) -> bool:
     return (level or "").casefold() not in _SENIOR_LEVELS
 
 
-def why_skipped(title: str, location: str, level: str | None = None) -> str | None:
+def why_skipped(
+    title: str, location: str, level: str | None = None, mode: str = "india_tech"
+) -> str | None:
     """Why a posting isn't worth a look, in a few words; None when it is."""
+    if mode == "cn_product_intern":
+        if location and not _CHINA.search(location):
+            return "not in China"
+        if not _PRODUCT_INTERN.search(title):
+            return "not a product internship"
+        if _PRODUCT_SENIOR.search(title) or not level_ok(level):
+            return "too senior"
+        return None
+    if mode != "india_tech":
+        raise ValueError(f"unknown board filter mode: {mode}")
     if not where_ok(location):
         return "remote, but not open to India" if _REMOTE.search(location) else "not in India"
     if _NOT_TECH.search(title) or not _TECH.search(title):

@@ -77,10 +77,10 @@ def post_text(board: BoardRef, posting: BoardPosting) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def latest(postings: list[BoardPosting], seen_at: datetime) -> str:
+def latest(postings: list[BoardPosting], seen_at: datetime, mode: str = "india_tech") -> str:
     """The newest of these postings, with what the filters made of it, for `jobradar boards`."""
     newest = max(postings, key=lambda p: p.posted_at.timestamp() if p.posted_at else 0.0)
-    why = why_skipped(newest.title, newest.location, newest.level)
+    why = why_skipped(newest.title, newest.location, newest.level, mode)
     return json.dumps({
         "title": newest.title, "where": newest.location,
         "verdict": "passed" if why is None else why, "seen": to_iso(seen_at),
@@ -103,8 +103,9 @@ class BoardWatcher:
         clock: Clock = utcnow,
     ) -> None:
         self.config = config
-        self.boards = {b.key: b for b in config.companies}
         self.repo = repo
+        self.boards: dict[str, BoardRef] = {}
+        self.refresh_boards()
         self.queue = queue
         self.emit = emit
         self.client = client or httpx.AsyncClient(
@@ -114,6 +115,16 @@ class BoardWatcher:
 
     async def aclose(self) -> None:
         await self.client.aclose()
+
+    def refresh_boards(self) -> None:
+        """Read dashboard subscriptions each tick; static YAML boards stay available."""
+        boards = {b.key: b for b in self.config.companies}
+        for subscription in self.repo.company_subscriptions():
+            if subscription.enabled and subscription.key not in boards:
+                boards[subscription.key] = BoardRef(
+                    ats=subscription.ats, company=subscription.company, name=subscription.name
+                )
+        self.boards = boards
 
     # ---- scheduling ---------------------------------------------------------------------------
 
@@ -139,6 +150,7 @@ class BoardWatcher:
         return now - from_iso(board.last_checked) >= every - _offset(key, every) / 4
 
     def queue_due(self) -> int:
+        self.refresh_boards()
         now = self.clock()
         due = [key for key in self.boards if self.due(key, now)]
         for key in due:
@@ -148,6 +160,7 @@ class BoardWatcher:
     # ---- one check ----------------------------------------------------------------------------
 
     async def check(self, task: TaskRecord) -> None:
+        self.refresh_boards()
         if (ref := self.boards.get(task.key)) is not None:
             await self.check_board(ref)
 
@@ -181,12 +194,12 @@ class BoardWatcher:
         board.last_ok = to_iso(now)
         if seen is None:
             if postings:
-                board.latest_json = latest(postings, now)
+                board.latest_json = latest(postings, now, self.config.filter_mode)
             # A read too big to trust (see TOO_BIG) passes nothing on here either.
             trusted = postings if complete or ref.ats in NEWEST_FIRST else []
             recent = sorted(
                 (p for p in trusted if p.posted_at and p.posted_at >= now - first_read.WITHIN
-                 and why_skipped(p.title, p.location, p.level) is None),
+                 and why_skipped(p.title, p.location, p.level, self.config.filter_mode) is None),
                 key=lambda p: p.posted_at or now, reverse=True,
             )  # fmt: skip
             recent = recent[: first_read.allowance(self.repo, now, len(recent))]
@@ -210,7 +223,9 @@ class BoardWatcher:
                 fresh = [p for p in fresh if p.posted_at and p.posted_at >= now - NEW_WITHIN]
             passed = []
             for posting in fresh:
-                why = why_skipped(posting.title, posting.location, posting.level)
+                why = why_skipped(
+                    posting.title, posting.location, posting.level, self.config.filter_mode
+                )
                 about = {"board": ref.key, "title": posting.title[:80],
                          "where": posting.location[:60]}  # fmt: skip
                 if why is None:
@@ -219,7 +234,7 @@ class BoardWatcher:
                 else:
                     log.info("board posting skipped", extra=about | {"why": why})
             if fresh:
-                board.latest_json = latest(fresh, now)
+                board.latest_json = latest(fresh, now, self.config.filter_mode)
             if len(passed) > MAX_NEW_PER_CHECK:
                 log.warning("board passed on too many at once; keeping the first 10",
                             extra={"board": ref.key, "new": len(passed)})  # fmt: skip
@@ -233,7 +248,7 @@ class BoardWatcher:
                 log.info("board checked", extra={"board": ref.key, "new": len(fresh),
                          "passed_filters": len(passed), "closed": sum(closed)})  # fmt: skip
         if board.latest_json is None and postings:  # boards read before this was kept
-            board.latest_json = latest(postings, now)
+            board.latest_json = latest(postings, now, self.config.filter_mode)
         if not complete:
             board.last_error = TOP_ONLY if ref.ats in NEWEST_FIRST else TOO_BIG
             if seen is not None and ref.ats not in NEWEST_FIRST:

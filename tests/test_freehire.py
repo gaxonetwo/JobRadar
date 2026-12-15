@@ -12,7 +12,13 @@ from jobradar.queue.tasks import TaskQueue
 from jobradar.sinks.email_notify import where_posted
 from jobradar.sources.base import IncomingMessage
 from jobradar.sources.boards import freehire
-from jobradar.sources.boards.freehire import KEY, FreehireWatcher, post_text, why_not
+from jobradar.sources.boards.freehire import (
+    KEY,
+    FreehireWatcher,
+    post_text,
+    why_not,
+    why_not_keyword,
+)
 from tests.conftest import FakeClock
 
 API = freehire.API
@@ -65,6 +71,21 @@ def test_why_not(job: dict[str, Any], why: str | None) -> None:
     assert why_not(job) == why
 
 
+def test_cn_product_intern_is_not_rejected_as_non_tech() -> None:
+    job = fh_job(1, title="AI 产品实习生", location="北京", is_tech="non_tech")
+    assert why_not(job, "cn_product_intern") is None
+
+
+def test_beijing_keyword_roles_and_location(repo: Repo) -> None:
+    product = repo.save_keyword_subscription("AI 产品", "北京")
+    sales = repo.save_keyword_subscription("AI 销售", "北京")
+    assert why_not_keyword(fh_job(1, title="大模型产品经理", location="北京"), product) is None
+    assert why_not_keyword(fh_job(1, title="AI 销售实习生", location="北京市"), sales) is None
+    assert why_not_keyword(fh_job(1, title="AI 销售", location="上海"), sales) == "wrong city"
+    assert why_not_keyword(fh_job(1, title="AI 销售总监", location="北京"), sales) == "too senior"
+    assert why_not_keyword(fh_job(1, title="算法工程师", location="北京"), product) == "wrong role"
+
+
 def test_post_text_has_the_labels_extraction_reads() -> None:
     text = post_text(fh_job(1))
     assert text.splitlines()[:4] == [
@@ -72,6 +93,22 @@ def test_post_text_has_the_labels_extraction_reads() -> None:
         "Found by freehire on Workday",
     ]  # fmt: skip
     assert "Company" not in post_text(fh_job(1, company=""))
+
+
+@respx.mock
+async def test_read_accepts_public_apply_redirect(
+    repo: Repo, queue: TaskQueue, clock: FakeClock
+) -> None:
+    inbox = Inbox()
+    reader = watcher(repo, queue, clock, inbox)
+    job = fh_job(1)
+    job["url"] = ""
+    job["apply_url"] = "https://freehire.me/jobs/job-1/apply"
+    respx.get(API).respond(json=page([job]))
+    got = await reader.read()
+    assert len(got) == 1 and got[0]["url"] == job["apply_url"]
+    assert reader._message(got[0], clock()).urls == [job["apply_url"]]
+    await reader.aclose()
 
 
 def test_where_posted() -> None:
@@ -114,6 +151,63 @@ async def test_baseline_then_new_postings(repo: Repo, queue: TaskQueue, clock: F
     assert await w.check() == 0
     board = repo.get_board(KEY)
     assert board.new_total == 1 and board.last_error is None
+
+
+@respx.mock
+async def test_keyword_search_uses_city_and_separate_baselines(
+    repo: Repo, queue: TaskQueue, clock: FakeClock
+) -> None:
+    inbox = Inbox()
+    w = watcher(repo, queue, clock, inbox, filter_mode="cn_product_intern")
+    sales = repo.save_keyword_subscription("AI 销售", "北京")
+    product = repo.save_keyword_subscription("AI 产品", "北京")
+    seen: list[httpx.QueryParams] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params)
+        return httpx.Response(
+            200, json=page([fh_job(1, title="AI 销售实习生", location="北京", is_tech="non_tech")])
+        )
+
+    route = respx.get(API).mock(side_effect=respond)
+    assert await w.check(sales) == 0
+    assert seen[0]["q"] == "AI 销售" and seen[0]["cities"] == "Beijing"
+    assert "countries" not in seen[0] and "seniority" not in seen[0]
+    assert [(m.message_id, m.quiet) for m in inbox.got] == [("job-1", True)]
+    assert await w.check(product) == 0
+    assert repo.get_board(f"freehire:{product.key}").seen_json is not None
+    route.respond(
+        json=page(
+            [
+                fh_job(2, title="AI 销售", location="北京", is_tech="non_tech"),
+                fh_job(3, title="AI 销售", location="上海"),
+            ]
+        )
+    )
+    assert await w.check(sales) == 1
+    assert inbox.got[-1].message_id == "job-2" and not inbox.got[-1].quiet
+    assert repo.get_board(f"freehire:{sales.key}").new_total == 1
+    await w.aclose()
+
+
+@respx.mock
+async def test_disabled_default_search_still_checks_enabled_keywords(
+    repo: Repo, queue: TaskQueue, clock: FakeClock
+) -> None:
+    sub = repo.save_keyword_subscription("AI 产品", "北京")
+    inbox = Inbox()
+    w = FreehireWatcher(
+        FreehireConfig(enabled=False), repo, queue, inbox, httpx.AsyncClient(), clock=clock
+    )
+    route = respx.get(API).respond(json=page([]))
+    w.schedule()
+    task = queue.claim([FREEHIRE_CHECK])
+    assert task is not None
+    await w.tick(task)
+    assert route.call_count == 1
+    assert repo.get_board(f"freehire:{sub.key}").last_ok is not None
+    assert repo.get_board(KEY).last_ok is None
+    await w.aclose()
 
 
 @respx.mock

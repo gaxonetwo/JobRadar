@@ -6,6 +6,7 @@ statements, so they stay atomic even if the process dies between calls.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -24,10 +25,12 @@ from jobradar.clock import Clock, to_iso, utcnow
 from jobradar.db import models  # also registers every table on SQLModel.metadata
 from jobradar.db.models import (
     Artifact,
+    CompanySubscription,
     FeedBoard,
     FetchedPage,
     Job,
     JobStatus,
+    KeywordSubscription,
     Platform,
     RawMessage,
     Source,
@@ -826,10 +829,117 @@ class Repo:
         with Session(self.engine) as s:
             return s.get(FeedBoard, key) or FeedBoard(key=key)
 
+    def boards_by_key(self, keys: list[str]) -> dict[str, FeedBoard]:
+        if not keys:
+            return {}
+        with Session(self.engine) as s:
+            return {board.key: board for board in
+                    s.exec(select(FeedBoard).where(col(FeedBoard.key).in_(keys)))}  # fmt: skip
+
     def save_board(self, board: FeedBoard) -> None:
         with Session(self.engine) as s:
             s.merge(board)
             s.commit()
+
+    def company_subscriptions(self) -> list[CompanySubscription]:
+        with Session(self.engine) as s:
+            return list(s.exec(select(CompanySubscription).order_by(CompanySubscription.name)))
+
+    def save_company_subscription(self, key: str, ats: str, company: str,
+                                  name: str) -> CompanySubscription:  # fmt: skip
+        with Session(self.engine) as s:
+            subscription = s.get(CompanySubscription, key)
+            if subscription is None:
+                subscription = CompanySubscription(
+                    key=key,
+                    ats=ats,
+                    company=company,
+                    name=name,
+                    created_at=self._now(),
+                    updated_at=self._now(),
+                )
+            else:
+                subscription.name = name
+                subscription.enabled = True
+                subscription.updated_at = self._now()
+            s.add(subscription)
+            s.commit()
+            s.refresh(subscription)
+            return subscription
+
+    def set_company_subscription(self, key: str, enabled: bool) -> bool:
+        with Session(self.engine) as s:
+            subscription = s.get(CompanySubscription, key)
+            if subscription is None:
+                return False
+            subscription.enabled = enabled
+            subscription.updated_at = self._now()
+            s.add(subscription)
+            s.commit()
+            return True
+
+    def delete_company_subscription(self, key: str) -> bool:
+        with Session(self.engine) as s:
+            subscription = s.get(CompanySubscription, key)
+            if subscription is None:
+                return False
+            s.delete(subscription)
+            s.commit()
+            return True
+
+    def keyword_subscriptions(self, enabled_only: bool = False) -> list[KeywordSubscription]:
+        with Session(self.engine) as s:
+            statement = select(KeywordSubscription).order_by(KeywordSubscription.keyword)
+            if enabled_only:
+                statement = statement.where(KeywordSubscription.enabled)
+            return list(s.exec(statement))
+
+    def save_keyword_subscription(self, keyword: str, city: str) -> KeywordSubscription:
+        keyword = " ".join(keyword.split())
+        city = " ".join(city.split())
+        if not keyword or not city or len(keyword) > 80 or len(city) > 60:
+            raise ValueError("keyword and city are required and must be short")
+        digest = hashlib.sha256(f"{keyword.casefold()}\0{city.casefold()}".encode()).hexdigest()[
+            :24
+        ]
+        key = f"keyword:{digest}"
+        with Session(self.engine) as s:
+            subscription = s.get(KeywordSubscription, key)
+            if subscription is None:
+                subscription = KeywordSubscription(
+                    key=key,
+                    keyword=keyword,
+                    city=city,
+                    created_at=self._now(),
+                    updated_at=self._now(),
+                )
+            else:
+                subscription.enabled = True
+                subscription.updated_at = self._now()
+            s.add(subscription)
+            s.commit()
+            s.refresh(subscription)
+            return subscription
+
+    def set_keyword_subscription(self, key: str, enabled: bool) -> bool:
+        with Session(self.engine) as s:
+            subscription = s.get(KeywordSubscription, key)
+            if subscription is None:
+                return False
+            subscription.enabled = enabled
+            subscription.updated_at = self._now()
+            s.add(subscription)
+            s.commit()
+            return True
+
+    def delete_keyword_subscription(self, key: str) -> bool:
+        with Session(self.engine) as s:
+            subscription = s.get(KeywordSubscription, key)
+            if subscription is None:
+                return False
+            s.delete(subscription)
+            s.commit()
+            return True
 
     # ---- watched pages ------------------------------------------------------------------------
 

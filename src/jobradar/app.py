@@ -240,7 +240,7 @@ class Pipeline:
             handlers[BUILD_RESUME] = self.resumes.build
         boards = settings.config.sources.boards
         self.boards: BoardWatcher | None = None
-        if boards.enabled and boards.companies:
+        if boards.enabled:
             self.boards = BoardWatcher(boards, repo, queue, make_emit(repo, queue))
             handlers[BOARDS_TICK], handlers[BOARD_CHECK] = self.boards.tick, self.boards.check
         pages = settings.config.sources.pages
@@ -249,12 +249,10 @@ class Pipeline:
             # The shared fetcher: one robots.txt cache and one per-site pace for everything.
             self.pages = PageWatcher(pages, repo, queue, make_emit(repo, queue), self.fetcher)
             handlers[PAGES_TICK], handlers[PAGE_CHECK] = self.pages.tick, self.pages.check
-        self.freehire: FreehireWatcher | None = None
-        if settings.config.sources.freehire.enabled:
-            self.freehire = FreehireWatcher(
-                settings.config.sources.freehire, repo, queue, make_emit(repo, queue)
-            )
-            handlers[FREEHIRE_CHECK] = self.freehire.tick
+        self.freehire: FreehireWatcher | None = FreehireWatcher(
+            settings.config.sources.freehire, repo, queue, make_emit(repo, queue)
+        )
+        handlers[FREEHIRE_CHECK] = self.freehire.tick
         self.digest = make_digest(settings, repo, queue)
         if self.digest is not None:
             handlers[DIGEST] = self.digest.send
@@ -353,7 +351,9 @@ async def run(settings: Settings) -> None:
     if pipeline.pages is not None:
         pipeline.pages.schedule()  # then every 5 minutes: read the pages that are due
         log.info("watching pages", extra={"pages": len(pipeline.pages.pages)})
-    if pipeline.freehire is not None:
+    if pipeline.freehire is not None and (
+        settings.config.sources.freehire.enabled or repo.keyword_subscriptions(enabled_only=True)
+    ):
         pipeline.freehire.schedule()  # then every sources.freehire.every_minutes
         log.info("reading freehire's job search")
     if pipeline.reminders is not None:

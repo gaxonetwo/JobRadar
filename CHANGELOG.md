@@ -4,6 +4,16 @@ All notable changes to JobRadar are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+- Dashboard 的页面导航、搜索总览、岗位管理及设置页面使用简体中文；岗位原文和公司名称保持来源语言。
+
+### AI product internship exploration
+
+- The Chinese Subscriptions page now saves keyword and city searches, shows each search's last check, and lets you pause, resume or remove it. Enabled searches use freehire's public `q` and city filters every 15–240 minutes (30 by default), with separate first-read baselines and local role/city checks. The Beijing AI product and AI sales searches can both pass the source filter; source coverage and email matching still need real-world validation.
+- The Radar page now brings job discovery, good-match sources, the application funnel, pipeline queue, and company-board health into one view. Its numbers come from the local database and show empty states when no data exists.
+- Company boards and freehire can use `filter_mode: cn_product_intern` to pass China-based product internships to the existing inbox and matching pipeline. The default India tech filter is unchanged.
+- The Subscriptions page can add, pause, resume and remove company hiring boards. Changes are saved in SQLite and picked up by the running watcher within a minute.
+- Freehire's public search results can use its apply redirect when the employer URL is absent, so those jobs still reach the inbox.
+
 ### Changed
 
 **Start with only a Gemini key**

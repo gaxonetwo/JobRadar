@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}岗位订阅 · JobRadar{% endblock %}
+{% block main_class %}subscription-page{% endblock %}
+{% block main %}
+<header class="page-head"><div><p class="eyebrow">持续关注新岗位</p><h1>岗位订阅</h1>
+<p class="faint">按关键词和城市搜索，也可订阅企业公开招聘板。</p></div></header>
+{% if not watching %}<p class="panel">招聘板监测尚未开启。请在 config.yaml 中将 sources.boards.enabled 设为 true。</p>{% endif %}
+{% if error %}<p class="panel" role="alert">{{ error }}</p>{% endif %}
+<section class="panel">
+  <h2>添加关键词订阅</h2>
+  <p class="faint">每 {{ freehire_minutes }} 分钟通过 freehire 公开搜索检查新岗位。首次检查只建立基线，不发送旧岗位提醒。来源覆盖取决于 freehire；请查看下方检查状态。</p>
+  <form class="fields" method="post" action="/subscriptions/keyword">
+    <input type="hidden" name="token" value="{{ token }}">
+    <label class="field"><span>岗位关键词</span><input name="keyword" maxlength="80" required placeholder="例如：AI 产品"></label>
+    <label class="field"><span>城市</span><input name="city" maxlength="60" required value="北京"></label>
+    <button class="subscription-primary" type="submit">添加关键词</button>
+  </form>
+</section>
+<section class="panel"><h2>关键词订阅</h2>
+  {% if keywords %}<ul class="subscription-list">
+  {% for item in keywords %}{% set board = keyword_boards.get('freehire:' ~ item.key) %}
+  <li class="subscription-item"><div class="subscription-info"><strong>{{ item.keyword }} · {{ item.city }}</strong><span class="subscription-state">{{ '监测中' if item.enabled else '已暂停' }}</span>
+    {% if board and board.last_error %}<small>上次检查失败：{{ board.last_error }}</small>
+    {% elif board and board.last_ok %}<small>已检查，累计发现 {{ board.new_total }} 个新岗位</small>
+    {% else %}<small>尚未完成首次检查</small>{% endif %}</div>
+    <form class="subscription-actions" method="post" action="/subscriptions/keyword/action">
+      <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="key" value="{{ item.key }}">
+      <button type="submit" name="action" value="{{ 'pause' if item.enabled else 'resume' }}">{{ '暂停' if item.enabled else '恢复' }}</button>
+      <button type="submit" name="action" value="delete">删除</button>
+    </form></li>{% endfor %}
+  </ul>{% else %}<p class="faint">尚未添加关键词订阅。</p>{% endif %}
+</section>
+<section class="panel">
+  <h2>添加企业招聘板</h2>
+  <form class="fields" method="post" action="/subscriptions/company">
+    <input type="hidden" name="token" value="{{ token }}">
+    <label class="field"><span>公司名称</span><input name="name" maxlength="100" required placeholder="例如：某科技公司"></label>
+    <label class="field"><span>招聘板链接</span><input name="url" type="text" required placeholder="https://job-boards.greenhouse.io/company"></label>
+    <button class="subscription-primary" type="submit">添加订阅</button>
+  </form>
+</section>
+<section class="panel"><h2>已添加的订阅</h2>
+  {% if subscriptions %}<ul class="subscription-list">
+  {% for item in subscriptions %}<li class="subscription-item"><div class="subscription-info"><strong>{{ item.name }} · {{ item.ats }}</strong><span class="subscription-state">{{ '监测中' if item.enabled else '已暂停' }}</span></div>
+    <form class="subscription-actions" method="post" action="/subscriptions/company/action">
+      <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="key" value="{{ item.key }}">
+      <button type="submit" name="action" value="{{ 'pause' if item.enabled else 'resume' }}">{{ '暂停' if item.enabled else '恢复' }}</button>
+      <button type="submit" name="action" value="delete">删除</button>
+    </form></li>{% endfor %}
+  </ul>{% else %}<p class="faint">尚未添加招聘板。</p>{% endif %}
+</section>
+{% if static_boards %}<section class="panel"><h2>config.yaml 中的招聘板</h2><ul>
+{% for board in static_boards %}<li>{{ board.label }}</li>{% endfor %}</ul></section>{% endif %}
+{% endblock %}

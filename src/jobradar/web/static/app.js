@@ -3,7 +3,7 @@
 (() => {
   const KEY = "jobradar-theme";
   const MODES = ["system", "light", "dark"];
-  const LABELS = { system: "System", light: "Light", dark: "Dark" };
+  const LABELS = { system: "跟随系统", light: "浅色", dark: "深色" };
   const ICONS = { system: "#i-auto", light: "#i-sun", dark: "#i-moon" };
   const read = () => {
     try { return localStorage.getItem(KEY) || "system"; } catch { return "system"; }
@@ -15,12 +15,12 @@
   apply(read());
 
   const LINES = [
-    "Beep. I read every channel and board so you don't have to.",
-    "Applied somewhere? Tap “I applied” in my email and I'll keep track.",
-    "Ten quiet days after you apply, I'll draft a follow-up for you.",
-    "Press Ctrl K to jump to any job I've found.",
-    "Try j and k to move down the list, Enter to open.",
-    "Boop. That tickles.",
+    "我会持续查看已订阅的频道和招聘板。",
+    "投递后，点击邮件中的“我已投递”，我会记录进度。",
+    "投递后若长期没有消息，我会准备跟进邮件草稿。",
+    "按 Ctrl K 可快速查找已发现的岗位。",
+    "用 j 和 k 在列表中移动，按 Enter 打开岗位。",
+    "我还在这里。",
   ];
   let line = 0;
   const typing = (t) =>
@@ -33,7 +33,7 @@
       if (!themeBtn) return;
       themeBtn.querySelector("use").setAttribute("href", ICONS[mode]);
       themeBtn.querySelector("span").textContent = LABELS[mode];
-      themeBtn.setAttribute("aria-label", `Theme: ${LABELS[mode]}`);
+      themeBtn.setAttribute("aria-label", `主题：${LABELS[mode]}`);
     };
     showTheme(read());
     themeBtn?.addEventListener("click", () => {
@@ -125,12 +125,12 @@
         }
         const filtered = state.tag !== "all" || words.length;
         shown.textContent = filtered
-          ? `Showing ${visible.length} of ${all.length}` + (state.tag !== "all" ? ` · ${NAMES[state.tag]}` : "") + (words.length ? ` · “${find.value.trim()}”` : "")
-          : `Showing all ${all.length} · ${sort.selectedOptions[0].text.toLowerCase()}`;
+          ? `显示 ${visible.length} / ${all.length} 个岗位` + (state.tag !== "all" ? ` · ${NAMES[state.tag]}` : "") + (words.length ? ` · “${find.value.trim()}”` : "")
+          : `显示全部 ${all.length} 个岗位 · ${sort.selectedOptions[0].text}`;
         none.hidden = visible.length > 0;
         list.hidden = visible.length === 0;
         if (!visible.length && why) {
-          why.textContent = words.length ? `No job here matches “${find.value.trim()}”.` : `None of these ${all.length} is tagged ${NAMES[state.tag].toLowerCase()}.`;
+          why.textContent = words.length ? `没有岗位匹配“${find.value.trim()}”。` : `这 ${all.length} 个岗位中没有符合“${NAMES[state.tag]}”的结果。`;
         }
         try { sessionStorage.setItem(SAVE, JSON.stringify({ tag: state.tag, sort: state.sort })); } catch { /* fine */ }
         history.replaceState(null, "", state.tag === "all" ? window.location.pathname : `#${state.tag}`);
@@ -186,7 +186,7 @@
         headers: { "X-JobRadar-Token": TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(fields),
       });
-      try { return await res.json(); } catch { return { ok: false, message: `Something went wrong (${res.status}). Reload and try again.` }; }
+      try { return await res.json(); } catch { return { ok: false, message: `请求失败（${res.status}）。请刷新页面后重试。` }; }
     };
     // After a reload (board, job page), show the toast the change left behind.
     try {
@@ -204,7 +204,7 @@
       undoBtn.disabled = true;
       const out = await send(`/jobs/${encodeURIComponent(id)}/status`, { status });
       undoBtn.disabled = false;
-      if (out.ok) reloadWith(`Undone. ${out.message}`, null);
+      if (out.ok) reloadWith(`已撤销。${out.message}`, null);
       else toast(out.message, null, true);
     });
 
@@ -253,9 +253,9 @@
       const tick = async () => {
         try {
           const now = await (await fetch(`/api/jobs/${encodeURIComponent(id)}/resumes`)).json();
-          if (now.count > count) { reloadWith(`Resume ready${label ? ` for ${label}` : ""}.`, null); return; }
+          if (now.count > count) { reloadWith(`简历已生成${label ? `：${label}` : ""}。`, null); return; }
           if (!now.building && Date.now() - started > 20000) {
-            toast("The resume didn't build. Check `jobradar run`'s log for why.", null, true);
+            toast("简历生成失败。请查看 `jobradar run` 日志。", null, true);
             document.querySelectorAll("[data-building]").forEach((el) => { el.hidden = true; });
             return;
           }
@@ -274,7 +274,7 @@
       const id = decodeURIComponent(url.split("/jobs/")[1].split("/")[0]);
       const out = await send(url, Object.fromEntries(new FormData(form)));
       if (!out.ok) { button.disabled = false; toast(out.message, null, true); return; }
-      button.textContent = "Building…";
+      button.textContent = "生成中…";
       document.querySelectorAll("[data-building]").forEach((el) => { el.hidden = false; });
       toast(out.message);
       watchBuild(id, out.count, "");
@@ -303,14 +303,14 @@
       const subject = document.querySelector("[data-copy-subject]").textContent.trim();
       const body = document.querySelector("[data-copy-body]").textContent;
       try {
-        await navigator.clipboard.writeText(`Subject: ${subject}\n\n${body}`);
-        toast("Copied. Paste it into a new email.");
+        await navigator.clipboard.writeText(`主题：${subject}\n\n${body}`);
+        toast("已复制，可粘贴到新邮件中。");
       } catch {
         const range = document.createRange();
         range.selectNodeContents(document.querySelector("[data-copy-body]"));
         getSelection().removeAllRanges();
         getSelection().addRange(range);
-        toast("Selected: press Ctrl+C to copy.");
+        toast("已选中，按 Ctrl+C 复制。");
       }
     });
 
@@ -325,7 +325,7 @@
         if (!row || e.target.closest("button, a, input, select")) { row = null; return; }
         x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null;
         if (!row.querySelector(".swipe-hint")) {
-          row.insertAdjacentHTML("beforeend", '<span class="swipe-hint right">Shortlist →</span><span class="swipe-hint left">← Not interested</span>');
+          row.insertAdjacentHTML("beforeend", '<span class="swipe-hint right">收藏 →</span><span class="swipe-hint left">← 不感兴趣</span>');
         }
       }, { passive: true });
       document.addEventListener("touchmove", (e) => {
@@ -442,7 +442,7 @@
       } catch { picks = []; }
       pick = 0;
       hint.hidden = picks.length > 0;
-      if (!picks.length) hint.textContent = `No job matches “${words}”.`;
+      if (!picks.length) hint.textContent = `没有岗位匹配“${words}”。`;
       draw();
     };
     const openPalette = () => {
@@ -452,7 +452,7 @@
       picks = [];
       draw();
       hint.hidden = false;
-      hint.textContent = "Type a company or role. ↑ ↓ to pick, Enter to open.";
+      hint.textContent = "输入公司或岗位。用 ↑ ↓ 选择，按 Enter 打开。";
       q.focus();
     };
     document.querySelectorAll("[data-palette-open]").forEach((b) => b.addEventListener("click", openPalette));
@@ -477,10 +477,10 @@
         e.preventDefault();
         const file = upload.querySelector("input[type=file]").files[0];
         if (!file) return;
-        if (file.size > 5 * 1024 * 1024) { say("That file is over 5 MB. A resume PDF is usually under 1 MB.", "bad"); return; }
+        if (file.size > 5 * 1024 * 1024) { say("文件超过 5 MB。请压缩简历后重试。", "bad"); return; }
         const button = upload.querySelector("[data-upload-button]");
         button.disabled = true;
-        say("Reading your resume… this takes up to a minute.");
+        say("正在读取简历，可能需要约一分钟…");
         try {
           const res = await fetch("/setup/resume", {
             method: "POST",
@@ -496,7 +496,7 @@
           document.querySelector("[data-upload-dropped-label]").hidden = !(out.dropped || []).length;
           document.querySelector("[data-upload-result]").hidden = false;
         } catch {
-          say("JobRadar didn't answer. Is it still running?", "bad");
+          say("JobRadar 没有响应，请确认服务仍在运行。", "bad");
         } finally {
           button.disabled = false;
         }

@@ -202,6 +202,33 @@ class FeedBoard(SQLModel, table=True):
     latest_json: str | None = None  # newest posting seen: title, location, verdict, when
 
 
+class CompanySubscription(SQLModel, table=True):
+    """A company board added from the dashboard; FeedBoard keeps its read state."""
+
+    __tablename__ = "company_subscription"
+
+    key: str = Field(primary_key=True)
+    ats: str
+    company: str
+    name: str
+    enabled: bool = True
+    created_at: str
+    updated_at: str
+
+
+class KeywordSubscription(SQLModel, table=True):
+    """A saved job search; FeedBoard records each search's read state."""
+
+    __tablename__ = "keyword_subscription"
+
+    key: str = Field(primary_key=True)
+    keyword: str
+    city: str
+    enabled: bool = True
+    created_at: str
+    updated_at: str
+
+
 class PageState(StrEnum):
     NEW = "new"  # never read
     WATCHING = "watching"

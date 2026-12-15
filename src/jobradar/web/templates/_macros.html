@@ -1,6 +1,6 @@
 {% macro ring(n, size='') -%}
 {%- set kind = 'none' if n is none else ('good' if n >= good else ('fair' if n >= fair else 'poor')) -%}
-<svg class="ring {{ kind }} {{ size }}" viewBox="0 0 36 36" role="img" aria-label="Match score {{ 'unknown' if n is none else n }}">
+<svg class="ring {{ kind }} {{ size }}" viewBox="0 0 36 36" role="img" aria-label="匹配分数 {{ '未知' if n is none else n }}">
   <circle class="ring-bg" cx="18" cy="18" r="15.5"/>
   {% if n is not none %}<circle class="ring-fg" cx="18" cy="18" r="15.5" pathLength="100" stroke-dasharray="{{ n }} 100" transform="rotate(-90 18 18)"/>{% endif %}
   <text x="18" y="22.5" text-anchor="middle">{{ '–' if n is none else n }}</text>
@@ -12,18 +12,18 @@
 {%- endmacro %}
 
 {% macro status(c) -%}
-<span class="status s-{{ c.status }}">{{ c.status_label }}</span>
+<span class="status s-{{ c.status }}">{{ c.status_label|zh }}</span>
 {%- endmacro %}
 
 {% macro reasons(r) -%}
 {% if r.eligibility or r.place or r.have or r.missing or r.unsure %}
 <ul class="chips">
-  {% if r.eligibility %}<li class="{{ 'ok' if r.eligible else ('no' if r.eligible == false else 'maybe') }}">{{ r.eligibility }}</li>{% endif %}
+  {% if r.eligibility %}<li class="{{ 'ok' if r.eligible else ('no' if r.eligible == false else 'maybe') }}">{{ r.eligibility|zh }}</li>{% endif %}
   {% if r.place %}<li class="{{ 'ok' if r.place_ok else 'no' }}">{{ r.place }}</li>{% endif %}
-  {% if r.place_ok == false and not r.place %}<li class="no">Location doesn't fit</li>{% endif %}
+  {% if r.place_ok == false and not r.place %}<li class="no">地点不符合要求</li>{% endif %}
   {% for s in r.have %}<li class="have">{{ s }}</li>{% endfor %}
-  {% for s in r.missing %}<li class="missing">missing {{ s }}</li>{% endfor %}
-  {% if r.unsure %}<li class="maybe">score unsure</li>{% endif %}
+  {% for s in r.missing %}<li class="missing">缺少 {{ s }}</li>{% endfor %}
+  {% if r.unsure %}<li class="maybe">分数待核实</li>{% endif %}
 </ul>
 {% endif %}
 {%- endmacro %}
@@ -36,7 +36,7 @@
 <form method="post" action="/jobs/{{ c.id }}/act" class="act-form" data-act>
   <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="action" value="{{ action }}">
   <input type="hidden" name="next" value="{% if request is defined %}{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query else '' }}{% else %}/jobs{% endif %}">
-  <button type="submit" class="{{ cls }} a-{{ action|replace(' ', '-') }}">{{ text }}</button>
+  <button type="submit" class="{{ cls }} a-{{ action|replace(' ', '-') }}">{{ text|zh }}</button>
 </form>
 {%- endmacro %}
 
@@ -50,27 +50,27 @@
   <div class="row-main">
     <div class="row-top">
       <a class="row-title" href="/jobs/{{ c.id }}">{{ c.role }}</a>
-      {% if c.fresh %}<span class="new-badge">New</span>{% endif %}
+      {% if c.fresh %}<span class="new-badge">新</span>{% endif %}
       {% if with_status %}{{ status(c) }}{% endif %}
     </div>
     <p class="meta">
       {% if c.company %}<b>{{ c.company }}</b>{% endif %}
       {% if c.place %}<span><svg class="i xs"><use href="#i-pin"/></svg>{{ c.place }}</span>{% endif %}
       {% set n = c.closes_in %}
-      {% if n is not none and n >= 0 %}<span class="due {{ 'soon' if n <= 3 else '' }}"><svg class="i xs"><use href="#i-clock"/></svg>{% if n == 0 %}closes today{% elif n == 1 %}closes tomorrow{% else %}closes in {{ n }} days{% endif %}</span>{% elif c.closes %}<span class="due over">closed {{ c.closes }}</span>{% endif %}
+      {% if n is not none and n >= 0 %}<span class="due {{ 'soon' if n <= 3 else '' }}"><svg class="i xs"><use href="#i-clock"/></svg>{% if n == 0 %}今日截止{% elif n == 1 %}明日截止{% else %}{{ n }} 天后截止{% endif %}</span>{% elif c.closes %}<span class="due over">已于 {{ c.closes|zh }} 截止</span>{% endif %}
     </p>
     {% if snippet %}<p class="snippet">{{ snippet }}</p>{% endif %}
     {{ reasons(c.reason) }}
   </div>
   <div class="row-end">
     {{ ring(c.score) }}
-    <span class="age" title="First seen {{ c.seen }}">{{ c.age or c.seen }}</span>
+    <span class="age" title="首次发现：{{ c.seen|zh }}">{{ (c.age or c.seen)|zh }}</span>
   </div>
   <div class="row-actions">
     {% for action, text in c.actions %}{{ act_form(c, action, text, 'act do' ~ (' primary' if loop.first else '')) }}{% endfor %}
     {% if c.actions %}<span class="act-gap"></span>{% endif %}
-    {% if c.url %}<a class="act" href="{{ c.url }}" target="_blank" rel="noopener noreferrer" title="Open the job's own page"><svg class="i xs"><use href="#i-out"/></svg><span>Open job</span></a>{% endif %}
-    <a class="act" href="/jobs/{{ c.id }}" title="Everything JobRadar knows about it"><span>Details</span><svg class="i xs"><use href="#i-arrow"/></svg></a>
+    {% if c.url %}<a class="act" href="{{ c.url }}" target="_blank" rel="noopener noreferrer" title="打开岗位原始页面"><svg class="i xs"><use href="#i-out"/></svg><span>岗位原文</span></a>{% endif %}
+    <a class="act" href="/jobs/{{ c.id }}" title="查看岗位详情"><span>详情</span><svg class="i xs"><use href="#i-arrow"/></svg></a>
   </div>
 </li>
 {%- endmacro %}

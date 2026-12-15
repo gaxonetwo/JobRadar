@@ -73,7 +73,7 @@ On every start, JobRadar catches up on Telegram posts it missed, re-scores open 
 | Command | What it does |
 |---|---|
 | `jobradar run` | Start everything: Telegram reader, page reading, matching, Notion sync, alerts, digests, and the dashboard at http://127.0.0.1:8080 (`web.enabled: false` leaves it out) |
-| `jobradar web` | The dashboard at http://127.0.0.1:8080: today's good matches, your applications board, every job, the digest, and buttons to change a status (Notion follows). Needs `uv sync --extra web` |
+| `jobradar web` | The dashboard at http://127.0.0.1:8080: Today, Radar activity and source health, applications, jobs, digest, and company board Subscriptions. Needs `uv sync --extra web` |
 | `jobradar init` | First-time setup (see above) |
 | `jobradar chats` | List Telegram chats with their ids |
 | `jobradar add <url>` | Process one job link by hand and add it to Notion |
@@ -88,6 +88,7 @@ On every start, JobRadar catches up on Telegram posts it missed, re-scores open 
 | `jobradar boards remove <name>` | Remove a board from config.yaml by its name, board name or link (`--ats lever` if the name is in several sections). Restart to stop reading it |
 | `jobradar freehire` | freehire.me's job search (`sources.freehire`): on or off, last read, postings in the search, how many were passed on, the newest one and why it passed or was skipped |
 | `jobradar freehire --check` | Read the search now (the first read shows its postings that fit you, at most 30, without emailing you about them) |
+| Dashboard `/subscriptions` | Add, pause, resume or delete company boards and keyword plus city searches. Keyword searches use freehire's public API even if its broad default search is off; run `jobradar run` for scheduled checks. See `docs/SUBSCRIPTIONS.md` |
 | `jobradar pages` | Pages you watch for announcements (hiring-drive pages): posts made, last read, last change, state (watching, backing off, paused, blocked) and the last problem |
 | `jobradar pages --check` | Read every page now (the first read only records a baseline) |
 | `jobradar pages add <name> <url>` | Watch a page, e.g. a company's hiring-drive page: reads it once (robots.txt obeyed) and adds it to `sources.pages.watch` in config.yaml. Pick the page that lists the drives, not the careers home page. Restart to start watching it |

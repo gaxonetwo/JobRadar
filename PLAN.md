@@ -1,5 +1,17 @@
 # JobRadar — Implementation Plan
 
+## AI product internship extension
+
+- [x] Audit the upstream baseline and identify existing modules to reuse (`docs/BASELINE_AUDIT.md`).
+- [x] Add an opt-in China product internship prefilter for boards and freehire.
+- [ ] Verify live sources for the target companies and collect a labeled evaluation set.
+- [x] Add editable company board subscriptions with persistent runtime state.
+- [x] Add a database-backed Radar overview for discovery and source health.
+- [x] Localize the dashboard interface in Simplified Chinese while keeping source content unchanged.
+- [x] Add persistent keyword subscriptions and route their bounded searches through freehire; live Beijing coverage still needs measurement.
+- [ ] Add bounded search replanning, trace, and a fixed-workflow comparison.
+
+
 _Created Oct 7, 2026 · targets v1.0 in 8 weeks + a setup week · one developer, part-time_
 
 This plan turns the [PRD](docs/PRD.md), [HLD](docs/HLD.md) and [LLD](docs/LLD.md) into ordered, checkable work. Each release ends with an **exit gate** from the PRD; don't start the next release until the gate passes. File paths match the LLD module layout.

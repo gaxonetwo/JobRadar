@@ -833,6 +833,67 @@ def sources(repo: Repo, min_score: int, now: datetime, top: int = 5) -> list[Sou
 
 
 @dataclass(frozen=True)
+class RadarBoard:
+    key: str
+    name: str
+    ats: str
+    state: str
+    detail: str
+    checked: str
+    listed: int
+    new_total: int
+    managed_by: str
+
+
+def radar_boards(repo: Repo, settings: Settings, now: datetime) -> list[RadarBoard]:
+    """One health row per configured board, including dashboard subscriptions."""
+    configured: dict[str, tuple[str, str, bool, str]] = {
+        board.key: (board.label, board.ats, True, "config.yaml")
+        for board in settings.config.sources.boards.companies
+    }
+    for subscription in repo.company_subscriptions():
+        if subscription.key not in configured:
+            configured[subscription.key] = (
+                subscription.name,
+                subscription.ats,
+                subscription.enabled,
+                "Dashboard",
+            )
+    states = repo.boards_by_key(list(configured))
+    out: list[RadarBoard] = []
+    for key, (name, ats, enabled, managed_by) in configured.items():
+        board = states.get(key)
+        checked = ago(board.last_checked, now) if board and board.last_checked else "Never"
+        if not settings.config.sources.boards.enabled or not enabled:
+            state, detail = "Paused", "Checks are off"
+        elif board and board.last_error:
+            state, detail = "Needs attention", board.last_error
+        elif not board or not board.last_ok:
+            state, detail = "Not checked", "Waiting for the first read"
+        elif now - _at(board.last_ok) > timedelta(
+            minutes=max(30, settings.config.sources.boards.every_minutes * 3)
+        ):
+            state, detail = "Late", "No successful read recently"
+        else:
+            state, detail = "Watching", "Last read succeeded"
+        out.append(
+            RadarBoard(
+                key,
+                name,
+                ats,
+                state,
+                detail,
+                checked,
+                board.jobs_on_board if board else 0,
+                board.new_total if board else 0,
+                managed_by,
+            )
+        )
+    order = {"Needs attention": 0, "Late": 1, "Not checked": 2, "Watching": 3, "Paused": 4}
+    return sorted(out, key=lambda item: (order[item.state], item.name.casefold()))
+
+
+@dataclass(frozen=True)
 class Step:
     name: str
     jobs: int

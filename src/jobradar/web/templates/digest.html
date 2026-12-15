@@ -1,85 +1,85 @@
 {% extends "base.html" %}
 {% from "_macros.html" import row, bar, ring, avatar with context %}
-{% block title %}Digest · JobRadar{% endblock %}
+{% block title %}摘要 · JobRadar{% endblock %}
 {% block main %}
 <div class="head digest-head">
   <div>
-    <p class="eyebrow">{% if d.window.current %}Digest so far · goes out at the next digest time{% else %}Digest · as emailed to you{% endif %}</p>
-    <h1>{{ d.title }}</h1>
-    <p class="lede">{{ d.span }}</p>
+    <p class="eyebrow">{% if d.window.current %}当前摘要 · 下次发送时间到达后发送{% else %}已发送的摘要{% endif %}</p>
+    <h1>{{ d.title|zh }}</h1>
+    <p class="lede">{{ d.span|zh }}</p>
   </div>
-  <a class="btn quiet" href="/digest/email?w={{ d.window.key }}" target="_blank" rel="noopener">See it as emailed <svg class="i xs"><use href="#i-out"/></svg></a>
+  <a class="btn quiet" href="/digest/email?w={{ d.window.key }}" target="_blank" rel="noopener">查看邮件版本 <svg class="i xs"><use href="#i-out"/></svg></a>
 </div>
 
-<nav class="windows" aria-label="Digests">
-  {% for w in d.windows %}<a href="/digest?w={{ w.key }}" {% if w.key == d.window.key %}aria-current="page"{% endif %}>{% if w.current %}<i class="dot live"></i>{% endif %}{{ w.label }}</a>{% endfor %}
+<nav class="windows" aria-label="摘要时间段">
+  {% for w in d.windows %}<a href="/digest?w={{ w.key }}" {% if w.key == d.window.key %}aria-current="page"{% endif %}>{% if w.current %}<i class="dot live"></i>{% endif %}{{ w.label|zh }}</a>{% endfor %}
 </nav>
 
 {% if not d.new and not d.closing %}
-<div class="empty big"><svg class="blip sleep empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg><div><h1>A quiet one</h1><p>No new jobs and nothing closing in this window, so no digest went out. {% if not d.window.current %}<a href="/digest">See what's new now</a>.{% endif %}</p></div></div>
+<div class="empty big"><svg class="blip sleep empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg><div><h1>这段时间没有新消息</h1><p>没有新岗位或即将截止的岗位，因此没有发送摘要。{% if not d.window.current %}<a href="/digest">查看当前进展</a>。{% endif %}</p></div></div>
 {% else %}
 
 <div class="take digest-take">
   <svg class="blip take-blip happy" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg>
   <div class="take-text">
-    <p class="take-label">Blip's summary</p>
-    <p>{{ d.new }} new job{{ '' if d.new == 1 else 's' }}{% if d.strong %}, {{ d.strong }} scored {{ good }} or more{% endif %}{% if d.hidden_total %}, {{ d.hidden_total }} hidden{% endif %}.
-      {% if d.alerts %}I emailed you {{ d.alerts }} alert{{ '' if d.alerts == 1 else 's' }}.{% endif %}
-      {% if d.closing %}{{ d.closing|length }} job{{ '' if d.closing|length == 1 else 's' }} you can still apply to close{{ 's' if d.closing|length == 1 else '' }} soon.{% endif %}</p>
-    {% if d.pipeline %}<p class="faint">{{ d.pipeline }}</p>{% endif %}
+    <p class="take-label">Blip 摘要</p>
+    <p>新发现 {{ d.new }} 个岗位{% if d.strong %}，其中 {{ d.strong }} 个匹配分数 ≥{{ good }}{% endif %}{% if d.hidden_total %}，已隐藏 {{ d.hidden_total }} 个{% endif %}。
+      {% if d.alerts %}已发送 {{ d.alerts }} 封提醒邮件。{% endif %}
+      {% if d.closing %}另有 {{ d.closing|length }} 个仍可申请的岗位即将截止。{% endif %}</p>
+    {% if d.pipeline %}<p class="faint">{{ d.pipeline|zh }}</p>{% endif %}
   </div>
 </div>
 
-<section class="stats five" aria-label="This digest in numbers">
-  <div class="stat"><b>{{ d.new }}</b><span>new jobs</span></div>
-  <div class="stat"><b>{{ d.strong }}</b><span>scored {{ good }}+</span></div>
-  <div class="stat"><b>{{ d.inbox|length }}</b><span>still in your inbox</span></div>
-  <div class="stat"><b>{{ d.alerts }}</b><span>alerts emailed</span></div>
-  <div class="stat {{ 'warn' if d.closing else '' }}"><b>{{ d.closing|length }}</b><span>closing soon</span></div>
+<section class="stats five" aria-label="摘要数据">
+  <div class="stat"><b>{{ d.new }}</b><span>新岗位</span></div>
+  <div class="stat"><b>{{ d.strong }}</b><span>匹配分数 ≥{{ good }}</span></div>
+  <div class="stat"><b>{{ d.inbox|length }}</b><span>待处理</span></div>
+  <div class="stat"><b>{{ d.alerts }}</b><span>已发送提醒</span></div>
+  <div class="stat {{ 'warn' if d.closing else '' }}"><b>{{ d.closing|length }}</b><span>即将截止</span></div>
 </section>
 
 <div class="digest-grid">
   <section class="digest-main">
-    <h2>New jobs, best first</h2>
+    <h2>新岗位，按匹配度排序</h2>
     {% if d.inbox %}
     <ul class="rows">{% for c in d.inbox %}{{ row(c, with_status=c.status != 'new') }}{% endfor %}</ul>
-    {% else %}<p class="faint">Nothing new is still open in your inbox.</p>{% endif %}
+    {% else %}<p class="faint">目前没有待处理的新岗位。</p>{% endif %}
   </section>
 
   <aside class="digest-side">
     {% if d.closing %}
     <section class="panel">
-      <h2><svg class="i xs"><use href="#i-clock"/></svg>Closing soon</h2>
+      <h2><svg class="i xs"><use href="#i-clock"/></svg>即将截止</h2>
       <ul class="mini">{% for c in d.closing %}<li>{{ avatar(c, 'sm') }}<a href="/jobs/{{ c.id }}"><b>{{ c.role }}</b><span>{{ c.company }}</span></a><span class="due soon">{{ c.closes }}</span></li>{% endfor %}</ul>
     </section>
     {% endif %}
 
     {% if d.boards %}
     <section class="panel">
-      <h2><svg class="i xs"><use href="#i-board"/></svg>From company boards</h2>
+      <h2><svg class="i xs"><use href="#i-board"/></svg>企业招聘板来源</h2>
       <ul class="mini">{% for b in d.boards %}<li>{{ avatar(b.card, 'sm') }}<a href="/jobs/{{ b.card.id }}"><b>{{ b.card.role }}</b><span>{{ b.board }}</span></a>{{ ring(b.card.score, 'sm') }}</li>{% endfor %}</ul>
     </section>
     {% endif %}
 
     {% if d.gaps %}
     <section class="panel">
-      <h2>Skills you keep missing</h2>
-      <p class="faint small">In {{ d.gap_jobs }} good matches over the 7 days to this digest.</p>
+      <h2>经常缺少的技能</h2>
+      <p class="faint small">统计本次摘要前 7 天的 {{ d.gap_jobs }} 个高匹配岗位。</p>
       <ul class="gaps">{% set top = d.gaps[0].jobs %}{% for g in d.gaps %}<li><span>{{ g.name }}</span><b>{{ g.jobs }}</b>{{ bar((g.jobs / top * 100)|round, 'fair') }}</li>{% endfor %}</ul>
     </section>
     {% endif %}
 
     {% if d.hidden %}
     <section class="panel">
-      <h2>Hidden, so you didn't have to look</h2>
-      <ul class="chips">{% for kind, n in d.hidden %}<li>{{ n }} {{ kind }}</li>{% endfor %}</ul>
+      <h2>已隐藏的岗位</h2>
+      <ul class="chips">{% for kind, n in d.hidden %}<li>{{ n }} 个{{ kind|zh }}</li>{% endfor %}</ul>
     </section>
     {% endif %}
 
     <section class="panel status-panel">
-      <h2>Behind the scenes</h2>
-      <p class="small">AI today: about {{ d.spent }} daily budget (list price).</p>
-      {% if d.failed %}<p class="small due over">{{ d.failed }} task{{ '' if d.failed == 1 else 's' }} failed: run <code>jobradar retry --failed</code>.</p>{% else %}<p class="small faint">No failed tasks.</p>{% endif %}
+      <h2>处理状态</h2>
+      <p class="small">今日 AI 用量：约 {{ d.spent }}（按标价估算）。</p>
+      {% if d.failed %}<p class="small due over">{{ d.failed }} 个任务失败，可运行 <code>jobradar retry --failed</code> 重试。</p>{% else %}<p class="small faint">没有失败任务。</p>{% endif %}
     </section>
   </aside>
 </div>

@@ -157,6 +157,7 @@ class BoardsConfig(_Strict):
     """Company job boards checked directly, so new postings arrive before channels repost them."""
 
     enabled: bool = True
+    filter_mode: Literal["india_tech", "cn_product_intern"] = "india_tech"
     every_minutes: int = Field(default=20, ge=5, le=240)
     # One section per hiring system: `Name: board name` (or a link to that board). A plain
     # list of board names also works, e.g. `greenhouse: [stripe, rubrik]`.
@@ -259,6 +260,7 @@ class FreehireConfig(_Strict):
     thousands of companies on hiring systems JobRadar has no reader for. Off by default."""
 
     enabled: bool = False
+    filter_mode: Literal["india_tech", "cn_product_intern"] = "india_tech"
     every_minutes: int = Field(default=30, ge=15, le=240)
     countries: list[str] = Field(default_factory=lambda: ["IN"], min_length=1)
     seniority: list[FreehireSeniority] = Field(default_factory=_juniors, min_length=1)

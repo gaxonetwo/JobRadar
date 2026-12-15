@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Not found' if status == 404 else 'Something went wrong' }} · JobRadar{% endblock %}
+{% block title %}{{ '页面不存在' if status == 404 else '出现错误' }} · JobRadar{% endblock %}
 {% block main %}
 <div class="empty big">
   <svg class="blip empty-blip" viewBox="0 0 200 230" aria-hidden="true"><use href="#blip"/></svg>
   <div>
   {% if status == 404 %}
-  <h1>Blip can't find that</h1>
-  <p>There's no job or page at this address. It may have been merged into another job. <a href="/jobs">See all jobs</a>.</p>
+  <h1>找不到这个页面</h1>
+  <p>此地址没有对应的岗位或页面，岗位也可能已合并。<a href="/jobs">查看全部岗位</a>。</p>
   {% elif status == 400 %}
-  <h1>That address doesn't look right</h1>
-  <p>A value in it isn't one JobRadar understands. <a href="/jobs">Start from all jobs</a>.</p>
+  <h1>链接格式有误</h1>
+  <p>链接中包含 JobRadar 无法识别的值。<a href="/jobs">返回全部岗位</a>。</p>
   {% else %}
-  <h1>Something went wrong</h1>
-  <p>Error {{ status }}. <a href="/">Back to Today</a>.</p>
+  <h1>出现错误</h1>
+  <p>错误代码 {{ status }}。<a href="/">返回今日</a>。</p>
   {% endif %}
   </div>
 </div>
