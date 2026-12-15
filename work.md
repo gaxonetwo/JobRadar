@@ -130,3 +130,6 @@
 - 用户明确要求将当前项目上传到自己的 GitHub。核对发现本地 `origin` 指向原作者 `ThePlator/JobRadar`，当前连接账号为 `gaxonetwo`，对原作者仓库只有读取权限。因此上传目标应是用户账号下的仓库，不能推送到原作者仓库。
 - 复查工作分支 `feat/ai-product-radar`，确认本地配置、数据库、虚拟环境和密钥文件均不在待提交清单。改动通过 `git diff --check`、`ruff check`、`mypy src`，招聘板、Freehire 和 Web 相关测试 141 项通过。
 - 将本工作记录复制到项目仓库并随代码提交，保留原项目的 MIT 许可和来源信息。GitHub 网页当前未登录；完成本地提交后需登录并在用户账号下建立仓库，再推送功能分支并核对远程提交。
+- 用户完成 GitHub 登录后，已在 `gaxonetwo/JobRadar` 建立公开 Fork，保留 `ThePlator/JobRadar` 原项目归属；本地新增 `fork` 远程，`origin` 仍指向上游。
+- 已将 `feat/ai-product-radar` 推送到用户 Fork。发现本机 Git 邮箱进入首个公开提交后，立即将此仓库的提交邮箱改为 GitHub 隐私邮箱，重写功能分支提交并覆盖更新远程；最终提交为 `e0f1e8e912db5adef3646ce279d3b4996b08bf63`。
+- GitHub API 已核对远程功能分支与本地提交一致。Fork 的 `main` 仍是上游原版，当前功能应从 `feat/ai-product-radar` 分支访问；该分支相对最新上游 `main` 落后 30 个提交，后续合并前需要处理版本差异。
